@@ -56,16 +56,20 @@ export default function ShowSelectPage() {
   const setShow = useReturnStore((s) => s.setShow);
 
   // 홈 카드에서 오면 ?kopis=ID로, 이미 고른 공연이 있으면 그 공연에서 시작해요
-  const [kopisId, setKopisId] = useState<string | null>(
-    params.get("kopis") ?? savedShow?.kopisId ?? null,
+  const [initialKopisId] = useState<string | null>(
+    () => params.get("kopis") ?? savedShow?.kopisId ?? null,
   );
+  const [kopisId, setKopisId] = useState<string | null>(initialKopisId);
+  // 저장된 날짜·회차는 같은 공연을 다시 열었을 때만 되살려요
+  const restoreSaved =
+    initialKopisId !== null && initialKopisId === savedShow?.kopisId;
   const [query, setQuery] = useState("");
   const [searchBy, setSearchBy] = useState<PerformanceSearchBy>("performance");
   const [pickedDate, setPickedDate] = useState<string | null>(
-    savedShow?.performanceDate ?? null,
+    restoreSaved ? (savedShow?.performanceDate ?? null) : null,
   );
   const [pickedSequence, setPickedSequence] = useState<number | null>(
-    savedShow?.sessionSequence ?? null,
+    restoreSaved ? (savedShow?.sessionSequence ?? null) : null,
   );
 
   const debouncedQuery = useDebouncedValue(query);
@@ -96,6 +100,9 @@ export default function ShowSelectPage() {
     const items = isSearching
       ? (search.data?.items ?? [])
       : (upcoming.data ?? []);
+    // 다음 페이지를 불러오다 실패해도 이미 받은 결과는 그대로 보여줘요
+    const listError = isSearching ? search.isError && !search.data : upcoming.isError;
+    const hasMore = isSearching && search.hasNextPage;
 
     return (
       <PageLayout
@@ -129,7 +136,7 @@ export default function ShowSelectPage() {
           <h2 className="text-title-s text-gray-900">
             {isSearching ? "검색 결과" : "다가오는 공연"}
           </h2>
-          {list.isError ? (
+          {listError ? (
             <ErrorNotice
               message={
                 isSearching
@@ -144,9 +151,11 @@ export default function ShowSelectPage() {
             </p>
           ) : items.length === 0 ? (
             <Notice>
-              {isSearching
-                ? "검색 결과가 없어요."
-                : "다가오는 공연이 아직 없어요."}
+              {hasMore
+                ? "여기까지는 결과가 없어요. 더 찾아볼 수 있어요."
+                : isSearching
+                  ? "검색 결과가 없어요."
+                  : "다가오는 공연이 아직 없어요."}
             </Notice>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -161,7 +170,24 @@ export default function ShowSelectPage() {
               ))}
             </ul>
           )}
-          {isSearching && !search.isError && !isWaiting && (
+          {hasMore && !isWaiting && (
+            <div className="flex flex-col items-center gap-2">
+              {search.isFetchNextPageError && (
+                <p role="alert" className="text-caption-r text-gray-600">
+                  다음 결과를 불러오지 못했어요.
+                </p>
+              )}
+              <Button
+                size="md"
+                variant="secondary"
+                disabled={search.isFetchingNextPage}
+                onClick={() => search.fetchNextPage()}
+              >
+                {search.isFetchingNextPage ? "불러오는 중…" : "더 찾아보기"}
+              </Button>
+            </div>
+          )}
+          {isSearching && !listError && !isWaiting && (
             <p className="text-center text-caption-r text-gray-500">
               오늘부터 30일 안의 공연만 검색돼요.
               {search.data?.partial &&
@@ -315,7 +341,8 @@ export default function ShowSelectPage() {
                     이 날짜는 공연 시작 시간이 아직 정해지지 않았어요.
                   </Notice>
                 )}
-                {sessions.map((s) => {
+                {/* 시각이 정해진 회차가 하나도 없으면 안내 문구만 보여줘요 */}
+                {(selectable.length > 0 ? sessions : []).map((s) => {
                   const start = s.scheduled_start_at;
                   return (
                     <OptionCard

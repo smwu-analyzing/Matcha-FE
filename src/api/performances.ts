@@ -18,21 +18,26 @@ export async function getUpcomingPerformances(
   return data.items;
 }
 
-export type PerformanceSearchResult = {
+export type PerformanceSearchPage = {
   items: KopisPerformanceItem[];
+  page: number;
+  // 다음 페이지가 더 있는지 (예정·공연중 중 하나라도 더 있으면 true)
+  hasNext: boolean;
   // 서버가 일부 결과만 돌려줬는지 (아티스트 검색은 일부만 올 수 있어요)
   partial: boolean;
 };
 
-// GET /performances/search - 고른 기준(공연명/아티스트)으로 검색해요 (예정 + 공연중, 중복 제거)
-export async function searchPerformances(
+// GET /performances/search - 고른 기준(공연명/아티스트)으로 한 페이지를 검색해요
+// 예정 + 공연중 결과를 합치고 KOPIS ID로 중복을 없애요
+export async function searchPerformancesPage(
   query: string,
   searchBy: PerformanceSearchBy,
-): Promise<PerformanceSearchResult> {
+  page = 1,
+): Promise<PerformanceSearchPage> {
   const responses = await Promise.all(
     (["ongoing", "upcoming"] as const).map((status) =>
       apiClient.get<PerformanceSearchResponse>("/performances/search", {
-        params: { query, search_by: searchBy, status, size: 20 },
+        params: { query, search_by: searchBy, status, page, size: 20 },
       }),
     ),
   );
@@ -46,6 +51,8 @@ export async function searchPerformances(
     items: [...merged.values()].sort((a, b) =>
       a.start_date.localeCompare(b.start_date),
     ),
+    page,
+    hasNext: responses.some(({ data }) => data.meta?.has_next === true),
     partial: responses.some(({ data }) => data.meta?.partial === true),
   };
 }
