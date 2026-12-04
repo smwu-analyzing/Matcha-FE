@@ -5,6 +5,7 @@ import ShowCard from './ShowCard'
 
 type UpcomingShowsProps = {
   shows: Show[]
+  // 불러오는 중 / 불러오기 실패 / 정상적으로 비어 있음을 구분해서 보여줘요
   loading?: boolean
   error?: boolean
   onRetry?: () => void

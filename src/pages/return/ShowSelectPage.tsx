@@ -1,196 +1,348 @@
 import { useState } from "react";
 import type { ChangeEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { toReturnShow } from "../../api/mappers";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { toReturnShow, toShowCard } from "../../api/mappers";
+import type { KopisPerformanceItem, PerformanceSearchBy } from "../../api/types";
 import { Button, Chip, OptionCard, SearchInput } from "../../components/common";
+import ShowCard from "../../components/home/ShowCard";
 import { PageLayout } from "../../components/layout";
-import { useUpcomingPerformances } from "../../hooks/usePerformances";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import {
+  usePerformanceDetail,
+  useSearchPerformances,
+  useUpcomingShows,
+} from "../../hooks/usePerformances";
 import { useReturnStore } from "../../stores/returnStore";
 import { cn } from "../../utils/cn";
-import { describeDate, formatTime } from "../../utils/show";
+import { describeDate, formatDateRange, formatTime } from "../../utils/show";
 
-// 02 공연 선택
+const SEARCH_BY_OPTIONS: { value: PerformanceSearchBy; label: string }[] = [
+  { value: "performance", label: "공연명" },
+  { value: "artist", label: "아티스트" },
+];
+
+function Notice({ children }: { children: string }) {
+  return (
+    <p className="rounded-input bg-gray-0 px-4 py-8 text-center text-caption-r text-gray-600">
+      {children}
+    </p>
+  );
+}
+
+function ErrorNotice({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 py-12">
+      <p role="alert" className="text-caption-r text-gray-600">
+        {message}
+      </p>
+      <Button size="md" variant="secondary" onClick={onRetry}>
+        다시 시도
+      </Button>
+    </div>
+  );
+}
+
+// 02 공연 선택: 공연 찾기 → 날짜·회차 고르기
 export default function ShowSelectPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const savedShow = useReturnStore((s) => s.show);
   const setShow = useReturnStore((s) => s.setShow);
-  const { data, isPending, isError, refetch } = useUpcomingPerformances();
 
-  const [query, setQuery] = useState("");
-  // 사용자가 고른 값. 이미 고른 공연이 있으면 거기서 시작해요
-  const [pickedArtist, setPickedArtist] = useState(savedShow?.artistName ?? null);
-  const [pickedDate, setPickedDate] = useState(savedShow?.performanceDate ?? null);
-  const [pickedId, setPickedId] = useState(savedShow?.performanceId ?? null);
-
-  const performances = data ?? [];
-  // 아티스트는 공연 목록에 나온 순서대로
-  const artists = [...new Set(performances.map((p) => p.artist_name))];
-  const artist =
-    pickedArtist && artists.includes(pickedArtist) ? pickedArtist : (artists[0] ?? null);
-
-  const ofArtist = performances.filter((p) => p.artist_name === artist);
-  const dates = [...new Set(ofArtist.map((p) => p.performance_date))].sort();
-  const date = pickedDate && dates.includes(pickedDate) ? pickedDate : (dates[0] ?? null);
-
-  // 아티스트·날짜·검색어에 맞는 회차만 보여줘요
-  const keyword = query.trim().toLowerCase();
-  const visible = ofArtist.filter(
-    (p) =>
-      p.performance_date === date &&
-      (keyword === "" || p.concert_name.toLowerCase().includes(keyword)),
+  // 홈 카드에서 오면 ?kopis=ID로, 이미 고른 공연이 있으면 그 공연에서 시작해요
+  const [kopisId, setKopisId] = useState<string | null>(
+    params.get("kopis") ?? savedShow?.kopisId ?? null,
   );
-  // 고른 회차가 목록에서 사라졌으면 첫 회차로 보고, 목록이 비면 선택 없음
-  const selected = visible.find((p) => p.id === pickedId) ?? visible[0] ?? null;
+  const [query, setQuery] = useState("");
+  const [searchBy, setSearchBy] = useState<PerformanceSearchBy>("performance");
+  const [pickedDate, setPickedDate] = useState<string | null>(
+    savedShow?.performanceDate ?? null,
+  );
+  const [pickedSequence, setPickedSequence] = useState<number | null>(
+    savedShow?.sessionSequence ?? null,
+  );
 
-  // 아티스트를 바꾸면 그 아티스트의 첫 공연 날짜로 옮겨요
-  const handleArtistChange = (next: string) => {
-    setPickedArtist(next);
+  const debouncedQuery = useDebouncedValue(query);
+  const keyword = query.trim();
+  const upcoming = useUpcomingShows(5);
+  const search = useSearchPerformances(debouncedQuery, searchBy);
+  const detailQuery = usePerformanceDetail(kopisId);
+  const detail = detailQuery.data;
+
+  const handlePickShow = (item: KopisPerformanceItem) => {
+    setKopisId(item.kopis_id);
     setPickedDate(null);
-    setPickedId(null);
+    setPickedSequence(null);
   };
 
-  const handleDateChange = (next: string) => {
-    setPickedDate(next);
-    setPickedId(null);
+  const handleBackToList = () => {
+    setKopisId(null);
+    setPickedDate(null);
+    setPickedSequence(null);
   };
+
+  // ---- 공연을 아직 안 골랐을 때: 검색 / 다가오는 공연 ----
+  if (kopisId === null) {
+    const isSearching = keyword !== "";
+    const list = isSearching ? search : upcoming;
+    const isWaiting =
+      list.isPending || (isSearching && keyword !== debouncedQuery.trim());
+    const items = isSearching
+      ? (search.data?.items ?? [])
+      : (upcoming.data ?? []);
+
+    return (
+      <PageLayout
+        title="공연 선택"
+        bodyClassName="gap-[18px]"
+        footer={
+          <Button size="lg" disabled>
+            귀가 설정하기
+          </Button>
+        }
+      >
+        <SearchInput
+          large
+          placeholder="공연명·아티스트 검색"
+          value={query}
+          onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+        />
+        <div className="flex gap-2">
+          {SEARCH_BY_OPTIONS.map((o) => (
+            <Chip
+              key={o.value}
+              selected={searchBy === o.value}
+              onClick={() => setSearchBy(o.value)}
+            >
+              {o.label}
+            </Chip>
+          ))}
+        </div>
+
+        <section className="flex flex-col gap-[10px]">
+          <h2 className="text-title-s text-gray-900">
+            {isSearching ? "검색 결과" : "다가오는 공연"}
+          </h2>
+          {list.isError ? (
+            <ErrorNotice
+              message={
+                isSearching
+                  ? "공연을 검색하지 못했어요."
+                  : "공연 정보를 불러오지 못했어요."
+              }
+              onRetry={() => list.refetch()}
+            />
+          ) : isWaiting ? (
+            <p role="status" className="py-12 text-center text-caption-r text-gray-600">
+              {isSearching ? "검색하고 있어요…" : "공연 정보를 불러오고 있어요…"}
+            </p>
+          ) : items.length === 0 ? (
+            <Notice>
+              {isSearching
+                ? "검색 결과가 없어요."
+                : "다가오는 공연이 아직 없어요."}
+            </Notice>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {items.map((item, i) => (
+                <li key={item.kopis_id}>
+                  <ShowCard
+                    show={toShowCard(item)}
+                    tone={i % 2 === 0 ? "pink" : "green"}
+                    onClick={() => handlePickShow(item)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          {isSearching && !search.isError && !isWaiting && (
+            <p className="text-center text-caption-r text-gray-500">
+              오늘부터 30일 안의 공연만 검색돼요.
+              {search.data?.partial &&
+                " 아티스트 검색은 일부 결과만 보일 수 있어요."}
+            </p>
+          )}
+        </section>
+      </PageLayout>
+    );
+  }
+
+  // ---- 공연을 골랐을 때: 날짜·회차 ----
+  const dates = detail
+    ? [...detail.available_dates].sort((a, b) =>
+        a.performance_date.localeCompare(b.performance_date),
+      )
+    : [];
+  const date =
+    dates.find((d) => d.performance_date === pickedDate) ?? dates[0] ?? null;
+  // 시작 시각이 없는 회차는 맨 뒤로 보내요
+  const sessions = date
+    ? [...date.sessions].sort((a, b) =>
+        (a.scheduled_start_at ?? "9").localeCompare(b.scheduled_start_at ?? "9"),
+      )
+    : [];
+  // 시작 시각을 아는 회차만 고를 수 있어요. 고른 회차가 없으면 첫 회차로 봐요
+  const selectable = sessions.filter((s) => s.scheduled_start_at !== null);
+  const session =
+    selectable.find((s) => s.sequence === pickedSequence) ??
+    selectable[0] ??
+    null;
+  const dateInfo = date ? describeDate(date.performance_date) : null;
 
   const handleNext = () => {
-    if (!selected) return;
-    setShow(toReturnShow(selected));
+    if (!detail || !date || !session || session.scheduled_start_at === null) {
+      return;
+    }
+    setShow(
+      toReturnShow(detail, date.performance_date, {
+        ...session,
+        scheduled_start_at: session.scheduled_start_at,
+      }),
+    );
     navigate("/return/setup");
   };
-
-  const dateInfo = date ? describeDate(date) : null;
 
   return (
     <PageLayout
       title="공연 선택"
       bodyClassName="gap-[18px]"
       footer={
-        <Button size="lg" disabled={!selected} onClick={handleNext}>
+        <Button size="lg" disabled={!session} onClick={handleNext}>
           귀가 설정하기
         </Button>
       }
     >
-      <SearchInput
-        large
-        placeholder="공연명 검색"
-        value={query}
-        onChange={(e: ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
-      />
-
-      {isPending ? (
+      {detailQuery.isPending ? (
         <p role="status" className="py-12 text-center text-caption-r text-gray-600">
           공연 정보를 불러오고 있어요…
         </p>
-      ) : isError ? (
-        <div className="flex flex-col items-center gap-3 py-12">
-          <p role="alert" className="text-caption-r text-gray-600">
-            공연 정보를 불러오지 못했어요.
-          </p>
-          <Button size="md" variant="secondary" onClick={() => refetch()}>
-            다시 시도
-          </Button>
-        </div>
-      ) : artists.length === 0 ? (
-        <p className="rounded-input bg-gray-0 px-4 py-8 text-center text-caption-r text-gray-600">
-          예정된 공연이 아직 없어요.
-        </p>
+      ) : !detail ? (
+        <>
+          <ErrorNotice
+            message="공연 정보를 불러오지 못했어요."
+            onRetry={() => detailQuery.refetch()}
+          />
+          <button
+            type="button"
+            onClick={handleBackToList}
+            className="text-center text-caption-m text-green-600"
+          >
+            다른 공연 고르기
+          </button>
+        </>
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
-            {artists.map((name) => (
-              <Chip
-                key={name}
-                selected={artist === name}
-                onClick={() => handleArtistChange(name)}
-              >
-                {name}
-              </Chip>
-            ))}
+          <div className="flex items-center gap-3 rounded-input bg-gray-0 p-[14px]">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="truncate text-body-m-bold text-gray-900">
+                {detail.concert_name}
+              </p>
+              <p className="truncate text-caption-r text-gray-600">
+                {formatDateRange(detail.start_date, detail.end_date)} ·{" "}
+                {detail.venue_name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleBackToList}
+              className="shrink-0 text-caption-m text-green-600"
+            >
+              변경
+            </button>
           </div>
 
-          <section className="flex flex-col gap-[10px]">
-            <h2 className="text-title-s text-gray-900">공연 날짜</h2>
-            <div className="flex gap-2 overflow-x-auto">
-              {dates.map((d) => {
-                const info = describeDate(d);
-                const isSelected = d === date;
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleDateChange(d)}
-                    className={cn(
-                      "flex min-w-[72px] flex-1 flex-col items-center gap-0.5 rounded-button border-[1.5px] py-3 transition-colors",
-                      isSelected
-                        ? "border-green-600 bg-green-600"
-                        : "border-pink-300 bg-gray-0",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "text-caption-m",
-                        isSelected ? "text-green-100" : "text-gray-500",
-                      )}
-                    >
-                      {info.day}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-title-s",
-                        isSelected ? "text-gray-0" : "text-gray-900",
-                      )}
-                    >
-                      {info.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+          {dates.length === 0 ? (
+            <Notice>선택할 수 있는 날짜·회차 정보가 없어요.</Notice>
+          ) : (
+            <>
+              <section className="flex flex-col gap-[10px]">
+                <h2 className="text-title-s text-gray-900">공연 날짜</h2>
+                <div className="flex gap-2 overflow-x-auto">
+                  {dates.map((d) => {
+                    const info = describeDate(d.performance_date);
+                    const isSelected = d.performance_date === date?.performance_date;
+                    return (
+                      <button
+                        key={d.performance_date}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setPickedDate(d.performance_date);
+                          setPickedSequence(null);
+                        }}
+                        className={cn(
+                          "flex min-w-[72px] flex-1 flex-col items-center gap-0.5 rounded-button border-[1.5px] py-3 transition-colors",
+                          isSelected
+                            ? "border-green-600 bg-green-600"
+                            : "border-pink-300 bg-gray-0",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "text-caption-m",
+                            isSelected ? "text-green-100" : "text-gray-500",
+                          )}
+                        >
+                          {info.day}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-title-s",
+                            isSelected ? "text-gray-0" : "text-gray-900",
+                          )}
+                        >
+                          {info.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
 
-          <section className="flex flex-col gap-[10px]">
-            <h2 className="text-title-s text-gray-900">
-              {dateInfo ? `${dateInfo.month}월 ${dateInfo.dayOfMonth}일 ` : ""}공연{" "}
-              {visible.length}회
-            </h2>
-            {visible.length === 0 ? (
-              <p className="rounded-input bg-gray-0 px-4 py-8 text-center text-caption-r text-gray-600">
-                조건에 맞는 공연이 없어요.
-              </p>
-            ) : (
-              visible.map((p, i) => (
-                <OptionCard
-                  key={p.id}
-                  name="session"
-                  checked={selected?.id === p.id}
-                  onChange={() => setPickedId(p.id)}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <p className="truncate text-body-m-bold text-gray-900">
-                      {p.concert_name}
-                    </p>
-                    <p className="text-caption-r text-gray-600">
-                      {p.show_sequence ?? i + 1}회차 ·{" "}
-                      {formatTime(p.scheduled_start_at)} 시작 · {p.venue.name}
-                    </p>
-                  </div>
-                </OptionCard>
-              ))
-            )}
-          </section>
+              <section className="flex flex-col gap-[10px]">
+                <h2 className="text-title-s text-gray-900">
+                  {dateInfo ? `${dateInfo.month}월 ${dateInfo.dayOfMonth}일 ` : ""}
+                  공연{selectable.length > 0 ? ` ${selectable.length}회` : ""}
+                </h2>
+                {selectable.length === 0 && (
+                  <Notice>
+                    이 날짜는 공연 시작 시간이 아직 정해지지 않았어요.
+                  </Notice>
+                )}
+                {sessions.map((s) => {
+                  const start = s.scheduled_start_at;
+                  return (
+                    <OptionCard
+                      key={s.sequence}
+                      name="session"
+                      disabled={start === null}
+                      checked={start !== null && session?.sequence === s.sequence}
+                      onChange={() => setPickedSequence(s.sequence)}
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <p className="truncate text-body-m-bold text-gray-900">
+                          {detail.concert_name}
+                        </p>
+                        <p className="text-caption-r text-gray-600">
+                          {s.sequence}회차 ·{" "}
+                          {start === null ? "시간 미정" : `${formatTime(start)} 시작`}{" "}
+                          · {detail.venue_name}
+                        </p>
+                      </div>
+                    </OptionCard>
+                  );
+                })}
+              </section>
+            </>
+          )}
         </>
       )}
-
-      <p className="flex justify-center gap-1 text-caption-r">
-        <span className="text-gray-600">찾는 공연이 없나요?</span>
-        {/* TODO: 제보 화면/폼 연결 */}
-        <button type="button" className="text-caption-m text-green-600">
-          공연 정보 제보하기
-        </button>
-      </p>
     </PageLayout>
   );
 }

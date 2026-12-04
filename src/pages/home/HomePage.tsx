@@ -10,15 +10,17 @@ import { RESULT } from "../../constants/return";
 import { getStatus } from "../../constants/status";
 import { useReturnPercent } from "../../hooks/useReturnPercent";
 import { useReturnStore } from "../../stores/returnStore";
-import { toReturnShow, toShowCard } from "../../api/mappers";
-import { useUpcomingPerformances } from "../../hooks/usePerformances";
+import { toShowCard } from "../../api/mappers";
 import type { Show } from "../../types/show";
+import { useUpcomingShows } from "../../hooks/usePerformances";
 import {
   getNotificationState,
   isNotificationOn,
 } from "../../utils/notification";
 
 type HomePageProps = {
+  // 미리보기처럼 값을 직접 넘기면 그 값을 써요.
+  // 넘기지 않으면 귀가 설정 + 현재 시각으로 계산한 값을 써요 (설정 전에는 null)
   percent?: number | null;
 };
 
@@ -30,16 +32,12 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
     isPending: isShowsPending,
     isError: isShowsError,
     refetch: refetchShows,
-  } = useUpcomingPerformances();
-  const setShow = useReturnStore((s) => s.setShow);
-  const upcomingShows = (performances ?? []).slice(0, 3).map(toShowCard);
+  } = useUpcomingShows();
+  const upcomingShows = (performances ?? []).map(toShowCard);
 
-  const handleSelectShow = (card: Show) => {
-    const performance = performances?.find((p) => p.id === card.id);
-    if (!performance) return;
-    setShow(toReturnShow(performance));
-    navigate("/return/setup");
-  };
+  // 고른 공연의 날짜·회차를 정하러 공연 선택 화면으로 가요
+  const handleSelectShow = (card: Show) =>
+    navigate(`/show/select?kopis=${encodeURIComponent(card.id)}`);
 
   const livePercent = useReturnPercent();
   const percent = percentOverride !== undefined ? percentOverride : livePercent;
@@ -47,10 +45,12 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
 
   const handleBellClick = () => {
     if (getNotificationState() === "default") {
+      // 아직 허용/차단을 안 정했으면 권한 요청 화면(06-A)
       navigate("/notification/permission");
     } else if (isNotificationOn()) {
       navigate("/notification/settings");
     } else {
+      // 차단했거나 토글을 모두 꺼둔 상태
       navigate("/notification/off");
     }
   };
@@ -70,6 +70,7 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
             recommendedExit={RESULT.exitTime}
             lastTrain={RESULT.axis.lastTrain}
           />
+          {/* 막차를 놓친 경우(0%)에는 경로 보기 버튼이 없어요 */}
           {status !== "danger" && (
             <Button
               variant={status === "safe" ? "primary" : "soft"}
