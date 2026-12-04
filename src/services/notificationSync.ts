@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 import { ApiError } from "../api/client";
 import {
   registerPushInstallation,
@@ -35,13 +34,12 @@ const writeRegisteredFid = (fid: string | null) => {
   }
 };
 
-// 앱 설정을 서버 형식으로 바꿔요
-// TODO: 'riskAlert'(막차 위험 알림)와 서버의 '공연 종료 알림'이 같은 항목인지 확인 필요
+// 앱 설정을 서버 형식으로 바꿔요 (서버가 모르는 필드를 보내면 422라서 정확히 이 3개만 보내요)
 function toPreferences() {
   const { exitAlert, riskAlert, timing } = loadAlertSettings();
   return {
     exit_notification_enabled: exitAlert,
-    concert_end_notification_enabled: riskAlert,
+    last_train_risk_notification_enabled: riskAlert,
     advance_minutes: timing,
   };
 }
@@ -105,6 +103,10 @@ async function syncNow() {
   const preferences = toPreferences();
   const signature = `${state}:${JSON.stringify(preferences)}`;
   if (signature === lastSynced) return;
+
+  // 다른 상태로 바꾸는 요청을 시작하니 이전 완료 기록은 지워요.
+  // 서버에는 적용됐는데 응답이 유실돼도, 예전 상태로 돌아갔을 때 요청이 생략되지 않아요
+  lastSynced = null;
 
   if (state === "denied") {
     await unregisterIfRevoked(installationId);

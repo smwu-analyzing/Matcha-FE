@@ -122,8 +122,10 @@ export type ValidationErrorBody = {
 
 // GET/PUT /notification-preferences/{installation_id}
 export type NotificationPreferencesBody = {
+  // 퇴장 알림 (advance_minutes 전에 알려줘요)
   exit_notification_enabled: boolean;
-  concert_end_notification_enabled: boolean;
+  // 막차 위험 알림 (앱의 '막차 위험 알림' 토글)
+  last_train_risk_notification_enabled: boolean;
   // 5 / 10 / 20
   advance_minutes: number;
 };
