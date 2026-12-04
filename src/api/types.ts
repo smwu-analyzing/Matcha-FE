@@ -119,3 +119,25 @@ export type ApiErrorBody = {
 export type ValidationErrorBody = {
   detail: { loc: (string | number)[]; msg: string; type: string }[];
 };
+
+// GET/PUT /notification-preferences/{installation_id}
+export type NotificationPreferencesBody = {
+  exit_notification_enabled: boolean;
+  concert_end_notification_enabled: boolean;
+  // 5 / 10 / 20
+  advance_minutes: number;
+};
+
+export type NotificationPreferences = NotificationPreferencesBody & {
+  installation_id: string;
+  created_at: string;
+  updated_at: string;
+};
+
+// GET/PUT /push-installations/{installation_id}
+export type PushInstallation = {
+  installation_id: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};

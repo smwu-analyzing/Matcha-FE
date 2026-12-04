@@ -20,6 +20,15 @@ const DEFAULT_SETTINGS: AlertSettings = {
   timing: 10,
 };
 
+// 설정이 저장될 때마다 알려달라는 곳 (서버 동기화 등)
+type SettingsListener = () => void;
+const settingsListeners = new Set<SettingsListener>();
+
+export function onAlertSettingsSaved(listener: SettingsListener): () => void {
+  settingsListeners.add(listener);
+  return () => settingsListeners.delete(listener);
+}
+
 let promptSeenInMemory = false;
 let settingsInMemory: AlertSettings | null = null;
 let settingsUnsaved = false;
@@ -88,6 +97,7 @@ export function saveAlertSettings(next: Partial<AlertSettings>) {
   } catch {
     settingsUnsaved = true;
   }
+  settingsListeners.forEach((listener) => listener());
 }
 
 export function isNotificationOn(): boolean {
