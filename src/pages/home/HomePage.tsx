@@ -25,7 +25,12 @@ type HomePageProps = {
 export default function HomePage({ percent: percentOverride }: HomePageProps) {
   const navigate = useNavigate();
   const show = useReturnStore((s) => s.show);
-  const { data: performances } = useUpcomingPerformances();
+  const {
+    data: performances,
+    isPending: isShowsPending,
+    isError: isShowsError,
+    refetch: refetchShows,
+  } = useUpcomingPerformances();
   const setShow = useReturnStore((s) => s.setShow);
   const upcomingShows = (performances ?? []).slice(0, 3).map(toShowCard);
 
@@ -42,7 +47,6 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
 
   const handleBellClick = () => {
     if (getNotificationState() === "default") {
-
       navigate("/notification/permission");
     } else if (isNotificationOn()) {
       navigate("/notification/settings");
@@ -87,6 +91,9 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
 
       <UpcomingShows
         shows={upcomingShows}
+        loading={isShowsPending}
+        error={isShowsError}
+        onRetry={() => refetchShows()}
         onViewAll={() => navigate("/show/select")}
         onSelectShow={handleSelectShow}
       />

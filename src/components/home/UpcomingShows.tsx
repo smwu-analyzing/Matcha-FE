@@ -5,11 +5,21 @@ import ShowCard from './ShowCard'
 
 type UpcomingShowsProps = {
   shows: Show[]
+  loading?: boolean
+  error?: boolean
+  onRetry?: () => void
   onViewAll?: () => void
   onSelectShow?: (show: Show) => void
 }
 
-export default function UpcomingShows({ shows, onViewAll, onSelectShow }: UpcomingShowsProps) {
+export default function UpcomingShows({
+  shows,
+  loading = false,
+  error = false,
+  onRetry,
+  onViewAll,
+  onSelectShow,
+}: UpcomingShowsProps) {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -23,17 +33,40 @@ export default function UpcomingShows({ shows, onViewAll, onSelectShow }: Upcomi
           <img src={chevronRight} alt="" className="size-[14px]" />
         </button>
       </div>
-      <ul className="flex flex-col gap-2">
-        {shows.map((show, i) => (
-          <li key={show.id}>
-            <ShowCard
-              show={show}
-              tone={i % 2 === 0 ? 'pink' : 'green'}
-              onClick={onSelectShow}
-            />
-          </li>
-        ))}
-      </ul>
+      {error ? (
+        <div className="flex items-center justify-between gap-3 rounded-input bg-gray-0 px-4 py-5">
+          <p role="alert" className="text-caption-r text-gray-600">
+            공연 정보를 불러오지 못했어요.
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 text-caption-m text-green-600"
+          >
+            다시 시도
+          </button>
+        </div>
+      ) : loading ? (
+        <p role="status" className="py-6 text-center text-caption-r text-gray-600">
+          공연 정보를 불러오고 있어요…
+        </p>
+      ) : shows.length === 0 ? (
+        <p className="rounded-input bg-gray-0 px-4 py-6 text-center text-caption-r text-gray-600">
+          예정된 공연이 아직 없어요.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shows.map((show, i) => (
+            <li key={show.id}>
+              <ShowCard
+                show={show}
+                tone={i % 2 === 0 ? 'pink' : 'green'}
+                onClick={onSelectShow}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }
