@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import plusIcon from '../../assets/icons/Plus.svg'
 import { Button, Icon, OptionCard } from '../../components/common'
 import { PageLayout } from '../../components/layout'
@@ -11,6 +11,8 @@ export default function TrainSelectPage() {
   const navigate = useNavigate()
   const { show, trains, selectedTrainId, selectTrain, addTrain } = useReturnStore()
   const [sheetOpen, setSheetOpen] = useState(false)
+
+  if (!show) return <Navigate to="/show/select" replace />
 
   return (
     <PageLayout
