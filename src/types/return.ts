@@ -1,24 +1,27 @@
 export type ReturnShow = {
+  // KOPIS 공연 식별자
+  kopisId: string;
   title: string;
+  // 출연 아티스트 (여러 명이면 쉼표로 이어요)
+  artistName: string;
   // 예: 12/05(토) 18:00
   date: string;
+  // 출발지(공연장) 이름
   venue: string;
-  // 공연 선택 화면에서 저장된 선택을 복원하기 위한 식별자
-  group: string;
-  dateId: string;
-  sessionId: number;
+  // 고른 회차 번호와 시작 시각(ISO 8601)
+  sessionSequence: number;
+  startAt: string;
+  // 공연 날짜 (YYYY-MM-DD)
+  performanceDate: string;
 };
 
-// 공연 선택 화면의 회차 한 건
-export type ShowSession = {
-  id: number;
-  group: string;
-  dateId: string;
-  title: string;
-  round: number;
-  // 예: 18:00
-  time: string;
-  venue: string;
+// 귀가 목적지 (장소 검색 결과에서 고른 한 곳)
+export type Destination = {
+  placeId: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
 };
 
 export type Train = {

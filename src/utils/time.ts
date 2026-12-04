@@ -7,9 +7,9 @@ export function subtractMinutes(hhmm: string, minutes: number): string {
   return `${hh}:${mm}`;
 }
 
-// (2026, "12/05", "21:50") → 그 날짜·시각의 timestamp(ms)
-export function toTimestamp(year: number, mmdd: string, hhmm: string): number {
-  const [month, day] = mmdd.split("/").map(Number);
+// ("2026-12-05", "21:50") → 그 날짜·시각의 timestamp(ms)
+export function toTimestamp(yyyyMmDd: string, hhmm: string): number {
+  const [year, month, day] = yyyyMmDd.split("-").map(Number);
   const [h, m] = hhmm.split(":").map(Number);
   return new Date(year, month - 1, day, h, m).getTime();
 }

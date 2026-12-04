@@ -1,8 +1,8 @@
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { Button } from "../../components/common";
 import { PageLayout } from "../../components/layout";
 import { FactsList, RiskBadge, TimeCompare } from "../../components/result";
-import { DEPARTURE, RESULT } from "../../constants/return";
+import { RESULT } from "../../constants/return";
 import { useReturnStore } from "../../stores/returnStore";
 import { loadAlertSettings } from "../../utils/notification";
 import { getNotificationRoute } from "../../utils/notificationRoute";
@@ -11,7 +11,7 @@ import { subtractMinutes } from "../../utils/time";
 // 04 귀가 분석 결과
 export default function ResultPage() {
   const navigate = useNavigate();
-  const { destination, confirmPlan } = useReturnStore();
+  const { show, destination, confirmPlan } = useReturnStore();
   const { risk } = RESULT;
   const { exitAlert, timing } = loadAlertSettings();
   const alertTime = subtractMinutes(RESULT.exitTime, timing);
@@ -21,6 +21,8 @@ export default function ResultPage() {
     confirmPlan();
     navigate(getNotificationRoute());
   };
+
+  if (!show || !destination) return <Navigate to="/show/select" replace />;
 
   return (
     <PageLayout
@@ -42,7 +44,7 @@ export default function ResultPage() {
       }
     >
       <p className="whitespace-pre text-center text-caption-r text-gray-900">
-        {`${DEPARTURE}  →  ${destination || "○○역(집)"}`}
+        {`${show.venue}  →  ${destination.name}`}
       </p>
 
       <section className="flex flex-col gap-1 rounded-card bg-green-600 p-5">
