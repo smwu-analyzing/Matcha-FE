@@ -43,3 +43,12 @@ export function describeDate(yyyyMmDd: string) {
     dayOfMonth: Number(p.day),
   };
 }
+
+// ("2026-12-05", "2026-12-07") → "12/05(토) ~ 12/07(월)", 같은 날이면 "12/05(토)"
+export function formatDateRange(start: string, end: string): string {
+  const a = describeDate(start);
+  const first = `${a.label}(${a.day})`;
+  if (start === end) return first;
+  const b = describeDate(end);
+  return `${first} ~ ${b.label}(${b.day})`;
+}

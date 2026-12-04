@@ -5,45 +5,78 @@ export type GeoPoint = {
   longitude: number;
 };
 
-// 공연 응답에 포함된 공연장 요약
-export type VenueSummary = {
-  id: number;
-  name: string;
-  address: string;
-  location: GeoPoint;
-  kopis_venue_id: string | null;
-  // 기본 퇴장 소요시간(분)
-  default_exit_min: number | null;
+// KOPIS 공연 요약 (다가오는 공연 / 공연 검색 결과). DB에 저장되지 않아요
+export type KopisPerformanceItem = {
+  kopis_id: string;
+  concert_name: string;
+  // YYYY-MM-DD
+  start_date: string;
+  end_date: string;
+  venue_name: string;
+  genre: string | null;
+  status: string | null;
+  poster_url: string | null;
 };
 
-export type PerformanceItem = {
-  id: number;
-  artist_name: string;
-  concert_name: string;
-  performance_type: string;
+// GET /performances/upcoming
+export type UpcomingPerformanceResponse = {
+  items: KopisPerformanceItem[];
+  meta: {
+    date_from: string;
+    date_to: string;
+    limit: number;
+    source: string;
+  };
+};
+
+export type PerformanceSearchBy = "performance" | "artist";
+export type PerformanceSearchStatus = "upcoming" | "ongoing";
+
+export type PerformanceSearchParams = {
+  query: string;
+  search_by?: PerformanceSearchBy;
+  status?: PerformanceSearchStatus;
+  page?: number;
+  size?: number;
+};
+
+// GET /performances/search
+export type PerformanceSearchResponse = {
+  items: KopisPerformanceItem[];
+  meta: {
+    date_from: string;
+    date_to: string;
+    page: number;
+    size: number;
+    has_next: boolean;
+    search_by: string;
+    status: string;
+    scanned_count: number;
+    // 아티스트 검색은 일부 결과만 올 수 있어요
+    partial: boolean;
+  };
+};
+
+export type PerformanceSession = {
+  // 회차 번호
+  sequence: number;
+  // 시간대 오프셋이 붙은 ISO 8601 (서버가 UTC "Z"로 줄 수도 있어요)
+  // KOPIS에 시간 정보가 없는 날짜는 null이에요
+  scheduled_start_at: string | null;
+};
+
+export type AvailableDate = {
   // YYYY-MM-DD
   performance_date: string;
-  // 시간대 오프셋이 붙은 ISO 8601
-  scheduled_start_at: string;
-  official_runtime_min: number | null;
-  show_sequence: number | null;
-  kopis_id: string | null;
-  // 예: scheduled, cancelled
-  status: string;
-  venue: VenueSummary;
+  sessions: PerformanceSession[];
 };
 
-export type PerformanceListResponse = {
-  items: PerformanceItem[];
-};
-
-export type PerformanceListParams = {
-  // 아티스트명 부분 일치
-  artist_name?: string;
-  // YYYY-MM-DD (포함)
-  date_from?: string;
-  date_to?: string;
-  status?: string;
+// GET /performances/kopis/{kopis_id}
+export type KopisPerformanceDetail = KopisPerformanceItem & {
+  artist_names: string[];
+  runtime_min: number | null;
+  schedule_text: string | null;
+  available_dates: AvailableDate[];
 };
 
 export type PlaceItem = {
@@ -71,10 +104,11 @@ export type PlaceSearchResponse = {
 export type PlaceSearchParams = {
   query: string;
   page?: number;
+  // 최대 15
   size?: number;
 };
 
-// 서비스 공통 에러 응답 (502/503/504/404/429 등)
+// 서비스 공통 에러 응답 (404/429/502/503/504 등)
 export type ApiErrorBody = {
   code: string;
   message: string;

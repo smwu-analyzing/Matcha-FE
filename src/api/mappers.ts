@@ -1,29 +1,38 @@
 import type { Show } from "../types/show";
 import type { Destination, ReturnShow } from "../types/return";
-import { formatShowDate } from "../utils/show";
-import type { PerformanceItem, PlaceItem } from "./types";
+import { formatDateRange, formatShowDate } from "../utils/show";
+import type {
+  KopisPerformanceDetail,
+  KopisPerformanceItem,
+  PerformanceSession,
+  PlaceItem,
+} from "./types";
 
-// 공연 회차 → 귀가 계획에서 쓰는 공연 정보 (출발지는 공연장)
-export function toReturnShow(p: PerformanceItem): ReturnShow {
+// KOPIS 공연 → 홈 '다가오는 공연' 카드
+export function toShowCard(p: KopisPerformanceItem): Show {
   return {
-    performanceId: p.id,
+    id: p.kopis_id,
     title: p.concert_name,
-    artistName: p.artist_name,
-    date: formatShowDate(p.scheduled_start_at),
-    venue: p.venue.name,
-    venueLocation: p.venue.location,
-    startAt: p.scheduled_start_at,
-    performanceDate: p.performance_date,
+    date: formatDateRange(p.start_date, p.end_date),
+    venue: p.venue_name,
   };
 }
 
-// 공연 회차 → 홈 '다가오는 공연' 카드
-export function toShowCard(p: PerformanceItem): Show {
+// 공연 상세 + 고른 날짜·회차 → 귀가 계획에서 쓰는 공연 정보 (출발지는 공연장)
+export function toReturnShow(
+  detail: KopisPerformanceDetail,
+  performanceDate: string,
+  session: PerformanceSession & { scheduled_start_at: string },
+): ReturnShow {
   return {
-    id: p.id,
-    title: p.concert_name,
-    date: formatShowDate(p.scheduled_start_at),
-    venue: p.venue.name,
+    kopisId: detail.kopis_id,
+    title: detail.concert_name,
+    artistName: detail.artist_names.join(", "),
+    date: formatShowDate(session.scheduled_start_at),
+    venue: detail.venue_name,
+    sessionSequence: session.sequence,
+    startAt: session.scheduled_start_at,
+    performanceDate,
   };
 }
 
