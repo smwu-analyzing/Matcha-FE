@@ -1,8 +1,16 @@
 import axios from "axios";
 import type { ApiErrorBody, ValidationErrorBody } from "./types";
 
-// 백엔드 주소. 비워 두면 같은 도메인의 /api/v1을 써요 (개발 서버 프록시나 Vercel rewrites용)
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+const API_PREFIX = "/api/v1";
+
+// 백엔드 주소. 서버 주소만 넣어도, 끝에 /api/v1까지 넣어도 같게 동작해요.
+// 비워 두면 같은 도메인의 /api/v1을 써요 (개발 서버 프록시나 Vercel rewrites용)
+export function resolveBaseUrl(raw: string | undefined): string {
+  const origin = (raw ?? "").trim().replace(/\/+$/, "").replace(/\/api\/v1$/, "");
+  return `${origin}${API_PREFIX}`;
+}
+
+const BASE_URL = resolveBaseUrl(import.meta.env.VITE_API_BASE_URL);
 
 export class ApiError extends Error {
   // HTTP 상태 코드. 네트워크 오류나 시간 초과는 0
