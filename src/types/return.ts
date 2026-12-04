@@ -1,14 +1,15 @@
 export type ReturnShow = {
-  // 백엔드 공연 회차 id
-  performanceId: number;
+  // KOPIS 공연 식별자
+  kopisId: string;
   title: string;
+  // 출연 아티스트 (여러 명이면 쉼표로 이어요)
   artistName: string;
   // 예: 12/05(토) 18:00
   date: string;
-  // 출발지(공연장) 이름과 좌표
+  // 출발지(공연장) 이름
   venue: string;
-  venueLocation: { latitude: number; longitude: number };
-  // 공연 시작 시각 (ISO 8601)
+  // 고른 회차 번호와 시작 시각(ISO 8601)
+  sessionSequence: number;
   startAt: string;
   // 공연 날짜 (YYYY-MM-DD)
   performanceDate: string;
