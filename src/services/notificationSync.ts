@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { ApiError } from "../api/client";
 import {
   registerPushInstallation,
@@ -13,6 +14,8 @@ import {
 } from "../utils/notification";
 
 const REGISTERED_FID_KEY = "matcha:push-registered-fid";
+// 등록 해제를 이미 확인했다는 표시. 다시 등록을 시도하면 지워요
+const CLEANUP_DONE_KEY = "matcha:push-cleanup-done";
 const DEBOUNCE_MS = 400;
 
 const readRegisteredFid = (): string | null => {
@@ -43,10 +46,29 @@ function toPreferences() {
   };
 }
 
+const readCleanupDone = (): boolean => {
+  try {
+    return localStorage.getItem(CLEANUP_DONE_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const writeCleanupDone = (done: boolean) => {
+  try {
+    if (done) localStorage.setItem(CLEANUP_DONE_KEY, "1");
+    else localStorage.removeItem(CLEANUP_DONE_KEY);
+  } catch {
+    // 저장 실패는 무시해요
+  }
+};
+
 async function registerPush(installationId: string) {
   const fid = await preparePush();
   if (!fid) return;
   if (readRegisteredFid() === fid) return;
+  // 서버에 등록이 남을 수 있으니, 이후 권한이 꺼지면 다시 해제를 시도해요
+  writeCleanupDone(false);
   try {
     await registerPushInstallation(installationId, fid);
     writeRegisteredFid(fid);
@@ -60,37 +82,51 @@ async function registerPush(installationId: string) {
   }
 }
 
-// 브라우저 알림 권한이 꺼졌으면 서버 등록도 해제해요
+// 브라우저 알림 권한이 꺼졌으면 서버 등록도 해제해요.
+// 로컬 기록은 서버 등록 여부를 보장하지 않아서(응답이 유실될 수 있어요),
+// 기록이 없어도 한 번은 해제를 시도하고 결과를 기억해요
 async function unregisterIfRevoked(installationId: string) {
-  if (readRegisteredFid() === null) return;
+  if (readCleanupDone()) return;
   try {
     await unregisterPushInstallation(installationId);
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
   writeRegisteredFid(null);
+  writeCleanupDone(true);
 }
+
+// 마지막으로 서버와 맞춘 상태 (권한 + 설정). 같으면 다시 보내지 않아요
+let lastSynced: string | null = null;
 
 async function syncNow() {
   const installationId = getInstallationId();
   const state = getNotificationState();
+  const preferences = toPreferences();
+  const signature = `${state}:${JSON.stringify(preferences)}`;
+  if (signature === lastSynced) return;
 
   if (state === "denied") {
     await unregisterIfRevoked(installationId);
+    lastSynced = signature;
     return;
   }
   // 알림을 허용하지 않은 사용자의 정보는 서버에 보내지 않아요
   if (state !== "granted") return;
 
   const results = await Promise.allSettled([
-    saveNotificationPreferences(installationId, toPreferences()),
+    saveNotificationPreferences(installationId, preferences),
     registerPush(installationId),
   ]);
+  let failed = false;
   for (const result of results) {
     if (result.status === "rejected") {
+      failed = true;
       console.warn("[notification] 서버 동기화 실패", result.reason);
     }
   }
+  // 실패했으면 기록하지 않아서, 다음 기회(창 복귀 등)에 다시 시도해요
+  if (!failed) lastSynced = signature;
 }
 
 // 동시에 여러 번 불려도 순서대로 한 번씩만 실행해요
@@ -110,10 +146,20 @@ const scheduleSync = () => {
 let started = false;
 
 // 앱이 시작될 때 한 번 불러요. 이미 허용한 사용자는 바로 동기화하고,
-// 이후 설정이 바뀔 때마다 서버에 반영해요.
+// 이후 설정이 바뀌거나, 브라우저 설정에서 권한을 바꾸고 돌아올 때도 서버에 반영해요.
 export function initNotificationSync() {
   if (started) return;
   started = true;
   onAlertSettingsSaved(scheduleSync);
+  // 브라우저 설정에서 알림 권한을 바꾸고 돌아오는 경우
+  window.addEventListener("focus", scheduleSync);
+  try {
+    navigator.permissions
+      ?.query({ name: "notifications" })
+      .then((status) => status.addEventListener("change", scheduleSync))
+      .catch(() => {});
+  } catch {
+    // Permissions API를 못 쓰면 창 복귀 때만 확인해요
+  }
   enqueueSync();
 }
