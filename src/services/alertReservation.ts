@@ -12,12 +12,14 @@ export type ReservationTarget = {
   performanceId: number;
   // 막차 위험 계산 기준 목적지 (기차를 타면 기차 출발역)
   destination: { latitude: number; longitude: number; name: string };
+  // 공연 시작 시각(ISO). 귀가 계획과 같은 기준으로 만료시켜요
+  showStartAt: string;
 };
 
 const TARGET_KEY = "matcha:alert-target";
 const RESERVED_KEY = "matcha:alert-reservations";
 const FAILED_KEY = "matcha:alert-failed";
-// 확정한 계획은 이 기간이 지나면 버려요
+// 공연 시작 후 이 기간이 지나면 확정한 계획은 버려요 (returnStore와 같아요)
 const TARGET_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // 공연별로 서버에 만들어 둔 예약. 같은 조건이면 다시 보내지 않아요 (막차 위험 예약은 ODsay를 써요)
@@ -71,12 +73,12 @@ let generation = 0;
 
 const getTarget = (): ReservationTarget | null => {
   if (target === undefined) {
-    const saved = readJson<{ at: number; target: ReservationTarget }>(
-      safeLocal(),
-      TARGET_KEY,
-    );
+    const saved = readJson<ReservationTarget>(safeLocal(), TARGET_KEY);
+    const startAt = saved ? new Date(saved.showStartAt).getTime() : NaN;
     target =
-      saved && Date.now() - saved.at < TARGET_TTL_MS ? saved.target : null;
+      saved && !Number.isNaN(startAt) && Date.now() < startAt + TARGET_TTL_MS
+        ? saved
+        : null;
   }
   return target;
 };
@@ -109,11 +111,7 @@ const markFailed = (key: string, gen: number) => {
 // 확정한 귀가 계획을 넘겨요. 다음 동기화 때 예약해요
 export function setReservationTarget(next: ReservationTarget | null) {
   target = next;
-  writeJson(
-    safeLocal(),
-    TARGET_KEY,
-    next ? { at: Date.now(), target: next } : null,
-  );
+  writeJson(safeLocal(), TARGET_KEY, next);
   generation += 1;
   // 사용자가 다시 확정했으니 실패했던 예약도 다시 시도해요
   failed = new Set();

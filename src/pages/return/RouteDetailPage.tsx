@@ -12,6 +12,7 @@ export default function RouteDetailPage() {
   const navigate = useNavigate();
   const confirmPlan = useReturnStore((s) => s.confirmPlan);
   const {
+    show,
     departAt,
     target,
     routeView: view,
@@ -41,19 +42,19 @@ export default function RouteDetailPage() {
         : "아직 경로 분석을 지원하지 않는 공연이에요.";
 
   const handleSetAlert = () => {
-    // 퇴장 시각을 알 수 없으면 귀가 계획을 확정하지 않고 알림 설정만 열어줘요
-    // (홈은 확정된 계획이 있을 때만 실시간 상태로 바뀌어요)
+    const performanceId = analysis.data?.performanceId;
     if (departAt !== null) {
+      // 화면에 보이는 값과 같은 시각만 저장해요
       confirmPlan(
-        departAt ?? undefined,
+        departAt,
         plan?.trainDepartAt ?? serverPlan?.lastTrainAt ?? undefined,
       );
       // 서버에 알림을 예약해요. 알림 권한이 아직 없으면 허용한 뒤 설정이 저장될 때 예약돼요
-      const performanceId = analysis.data?.performanceId;
       setReservationTarget(
-        performanceId !== undefined && target
+        performanceId !== undefined && target && show
           ? {
               performanceId,
+              showStartAt: show.startAt,
               destination: {
                 latitude: target.latitude,
                 longitude: target.longitude,
@@ -62,8 +63,12 @@ export default function RouteDetailPage() {
             }
           : null,
       );
-      requestReservationSync();
+    } else {
+      // 퇴장 시각을 알 수 없으면 이전에 확정한 계획과 예약을 풀어요 (화면과 저장 상태를 맞춰요)
+      confirmPlan(undefined, undefined);
+      setReservationTarget(null);
     }
+    requestReservationSync();
     navigate(getNotificationRoute());
   };
 
