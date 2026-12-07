@@ -29,14 +29,13 @@ export default function TrainAddSheet({
   const [number, setNumber] = useState("");
 
   const dialogRef = useRef<HTMLFormElement>(null);
+  const dateInputRef = useRef<HTMLInputElement>(null);
   // 부모가 onClose를 매번 새로 만들어도 포커스 효과가 다시 돌지 않게 ref로 들고 있어요
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   });
 
-  // 열릴 때 포커스를 시트 안으로 옮기고, 열린 동안 Tab을 시트 안에서만 돌리고,
-  // 닫힐 때 열기 전에 포커스가 있던 요소로 돌려줘요. ESC로도 닫혀요.
   useEffect(() => {
     if (!open) return;
     const dialog = dialogRef.current;
@@ -85,6 +84,25 @@ export default function TrainAddSheet({
   const bind =
     (setter: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) =>
       setter(e.target.value);
+
+  // 달력에서 고른 날짜(YYYY-MM-DD)를 '12/05(토)' 모양으로 바꿔 보여줘요
+  const handlePickDate = (e: ChangeEvent<HTMLInputElement>) => {
+    const m = e.target.value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return;
+    const weekday = "일월화수목금토"[
+      new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()
+    ];
+    setDate(`${m[2]}/${m[3]}(${weekday})`);
+  };
+  const openCalendar = () => {
+    const input = dateInputRef.current;
+    if (!input) return;
+    try {
+      input.showPicker();
+    } catch {
+      input.focus();
+    }
+  };
 
   const handleSwap = () => {
     setFrom(to);
@@ -182,12 +200,25 @@ export default function TrainAddSheet({
         </div>
 
         <div className="flex gap-[10px]">
-          <TextField
-            label="출발 날짜"
-            placeholder="예: 12/05(토)"
-            value={date}
-            onChange={bind(setDate)}
-          />
+          <div className="relative w-full min-w-0">
+            <TextField
+              label="출발 날짜"
+              placeholder="날짜 선택"
+              value={date}
+              readOnly
+              onClick={openCalendar}
+              className="cursor-pointer"
+            />
+            {/* 달력을 띄우기 위한 숨김 입력 */}
+            <input
+              ref={dateInputRef}
+              type="date"
+              tabIndex={-1}
+              aria-hidden
+              onChange={handlePickDate}
+              className="pointer-events-none absolute bottom-0 left-0 h-px w-full opacity-0"
+            />
+          </div>
           <TextField
             label="출발 시각"
             placeholder="예: 23:40"
