@@ -40,11 +40,11 @@ export type Train = {
 export type RiskStatus = "safe" | "caution" | "warn" | "danger";
 
 export type RouteSegment = {
-  type: "crowd" | "walk" | "subway" | "transfer";
+  type: "crowd" | "walk" | "subway" | "bus" | "transfer";
   // 막대 길이 비율
   flex: number;
-  // 지하철일 때 호선
-  line?: "2" | "4";
+  // 지하철일 때 호선 번호 (색을 정해요. 2·4호선 외에는 기본 색)
+  line?: string;
 };
 
 export type RouteStep = {
@@ -52,5 +52,8 @@ export type RouteStep = {
   title: string;
   desc: string;
   kind: "start" | "board" | "end";
-  line?: "2" | "4";
+  // 지하철 호선 번호 (색을 정해요. 2·4호선 외에는 기본 색)
+  line?: string;
+  // 칩에 보이는 글자 (예: 2호선, 402). 없으면 `${line}호선`
+  lineLabel?: string;
 };

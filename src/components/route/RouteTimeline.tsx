@@ -1,6 +1,6 @@
 import { cn } from '../../utils/cn'
 import type { RouteStep } from '../../types/return'
-import { LINE_STYLE } from './lineStyle'
+import { getLineStyle } from './lineStyle'
 
 const DOT: Record<RouteStep['kind'], string> = {
   start: 'bg-green-600',
@@ -14,7 +14,7 @@ export default function RouteTimeline({ steps }: { steps: RouteStep[] }) {
       {steps.map((step, i) => {
         const isLast = i === steps.length - 1
         return (
-          <li key={step.time} className="flex items-stretch gap-3">
+          <li key={`${i}-${step.time}`} className="flex items-stretch gap-3">
             <p className="w-11 shrink-0 text-title-s text-gray-900">{step.time}</p>
             <div className="flex flex-col items-center">
               <span className={cn('size-[14px] shrink-0 rounded-full', DOT[step.kind])} />
@@ -23,9 +23,12 @@ export default function RouteTimeline({ steps }: { steps: RouteStep[] }) {
             <div className={cn('flex min-w-0 flex-1 flex-col gap-[3px]', !isLast && 'pb-5')}>
               <div className="flex items-center gap-2">
                 <p className="text-body-m-bold text-gray-900">{step.title}</p>
-                {step.line && (
-                  <span className={cn('rounded-[10px] px-2 py-0.5 text-micro', LINE_STYLE[step.line].chip)}>
-                    {step.line}호선
+                {(step.line || step.lineLabel) && (
+                  <span
+                    className="shrink-0 whitespace-nowrap rounded-[10px] px-2 py-0.5 text-micro"
+                    style={getLineStyle(step.line).chip}
+                  >
+                    {step.lineLabel ?? `${step.line}호선`}
                   </span>
                 )}
               </div>
