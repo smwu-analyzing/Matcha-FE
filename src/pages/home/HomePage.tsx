@@ -6,7 +6,6 @@ import {
   HomeHeader,
   UpcomingShows,
 } from "../../components/home";
-import { RESULT } from "../../constants/return";
 import { getStatus } from "../../constants/status";
 import { useReturnPercent } from "../../hooks/useReturnPercent";
 import { useReturnStore } from "../../stores/returnStore";
@@ -71,11 +70,9 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
             showTitle={show?.title ?? ""}
             percent={percent}
             recommendedExit={
-              exitAt === null
-                ? RESULT.exitTime
-                : formatTime(new Date(exitAt).toISOString())
+              exitAt === null ? "-" : formatTime(new Date(exitAt).toISOString())
             }
-            lastTrain={trainAt === null ? RESULT.axis.lastTrain : formatClock(trainAt)}
+            lastTrain={trainAt === null ? "-" : formatClock(trainAt)}
           />
           {/* 막차를 놓친 경우(0%)에는 경로 보기 버튼이 없어요 */}
           {status !== "danger" && (

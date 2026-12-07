@@ -44,3 +44,23 @@ export async function preparePush(): Promise<string | null> {
   });
   return await getId(getInstallations(app));
 }
+
+// 이 브라우저의 푸시 구독과 Firebase 설치 정보를 지워요.
+// FID가 다른 설치 UUID에 이미 연결돼 서버가 거절(409)할 때, 새 FID를 받으려고 써요
+export async function resetPush(): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  const [{ getApps }, { deleteInstallations, getInstallations }, messaging] =
+    await Promise.all([
+      import("firebase/app"),
+      import("firebase/installations"),
+      import("firebase/messaging"),
+    ]);
+  const app = getApps()[0];
+  if (!app) return;
+  try {
+    await messaging.deleteToken(messaging.getMessaging(app));
+  } catch {
+    // 토큰이 없으면 넘어가요
+  }
+  await deleteInstallations(getInstallations(app));
+}

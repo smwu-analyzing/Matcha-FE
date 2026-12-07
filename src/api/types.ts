@@ -144,6 +144,31 @@ export type PushInstallation = {
   updated_at: string;
 };
 
+// POST /performances/{id}/notifications/exit - AI 예상 퇴장 시각 알림 예약
+export type ExitNotificationBody = {
+  installation_id: string;
+  click_url?: string;
+};
+
+// POST /performances/{id}/notifications/last-train-risk - 막차 위험 알림 예약
+export type LastTrainRiskNotificationBody = {
+  installation_id: string;
+  destination: { latitude: number; longitude: number; name: string };
+  click_url?: string;
+};
+
+export type NotificationReservation = {
+  notification_id: string;
+  performance_id: number;
+  installation_id: string;
+  notification_type: "exit" | "last_train_risk";
+  // 막차 위험 알림만: 위험이 없으면 false (예약을 만들지 않고 기존 예약도 취소돼요)
+  scheduled?: boolean;
+  reference_at: string;
+  scheduled_at: string | null;
+  status: string;
+};
+
 // ---- 공연 회차 분석 (서버에 확정된 공연 + AI 퇴장 예상) ----
 
 export type VenueSummary = {
@@ -222,6 +247,8 @@ export type TransitStep = {
   duration_sec: number;
   stops?: { name: string }[];
   vehicles?: { name: string; type?: string | null }[];
+  // 이 구간의 선 좌표 [위도, 경도]
+  route_points?: number[][];
 };
 
 export type TransitRoute = {
@@ -230,7 +257,11 @@ export type TransitRoute = {
   total_distance_m: number;
   total_duration_sec: number;
   transfers: number;
-  fare?: { value: number | null; minimum?: number | null; maximum?: number | null } | null;
+  fare?: {
+    value: number | null;
+    minimum?: number | null;
+    maximum?: number | null;
+  } | null;
   steps: TransitStep[];
 };
 
@@ -241,4 +272,47 @@ export type PublicTransitResponse = {
   // 출발 시각 기준 막차 가능 여부까지 확인했는지 (현재는 false)
   timetable_validated: boolean;
   note?: string | null;
+};
+
+// POST /exit-recommendations - 권장 퇴장 시각 + 막차 위험도
+export type ExitRecommendationBody = {
+  performance_id: number;
+  destination: { latitude: number; longitude: number; name: string };
+  // 기차를 타야 하면 출발 시각 (ISO 8601)
+  train_departure_at?: string;
+};
+
+export type LastTrainInfo = {
+  // available(P90 퇴장 기준 탑승 가능) / missed(못 탐) / unknown(확인 불가)
+  status: string;
+  // 문장이 아니라 코드예요. status가 unknown일 때만 와요
+  // (BUS_ROUTE, TRANSIT_ROUTE_NOT_FOUND, LAST_TRAIN_NOT_FOUND, ODSAY_* ...)
+  reason: string | null;
+  boarding_station: string | null;
+  station_arrival_at: string | null;
+  last_departure_at: string | null;
+};
+
+export type ExitRecommendationStep = {
+  mode: string;
+  minutes: number;
+  line_name: string | null;
+  start_name: string | null;
+  end_name: string | null;
+  departure_time: string | null;
+  arrival_time: string | null;
+};
+
+export type ExitRecommendation = {
+  performance_id: number;
+  destination: { latitude: number; longitude: number; name: string };
+  train_departure_at: string | null;
+  // safe(끝까지 관람) / caution(P80 종료 이후) / warn(P50 종료 이후) / danger(공연 중간에 퇴장) / unknown(막차 확인 불가)
+  risk: string;
+  // last_train(지하철 막차 때문) / train(기차 출발 때문) / null(unknown일 때)
+  limited_by: string | null;
+  latest_leave_at: string | null;
+  recommended_exit_at: string | null;
+  last_train: LastTrainInfo | null;
+  route: ExitRecommendationStep[];
 };

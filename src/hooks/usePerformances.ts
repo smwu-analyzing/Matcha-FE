@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   getPerformanceDetail,
@@ -13,14 +14,17 @@ export function useUpcomingShows(limit = 3) {
     queryFn: () => getUpcomingPerformances(limit),
   });
 }
+const AUTO_NEXT_MAX_PAGES = 5;
 
-// 공연 검색. 검색어가 비어 있으면 요청하지 않아요.
-// 다음 페이지가 있으면 fetchNextPage로 이어서 불러오고, 페이지를 합칠 때 KOPIS ID 중복을 없애요
-export function useSearchPerformances(query: string, searchBy: PerformanceSearchBy) {
+export function useSearchPerformances(
+  query: string,
+  searchBy: PerformanceSearchBy,
+) {
   const keyword = query.trim();
-  return useInfiniteQuery({
+  const result = useInfiniteQuery({
     queryKey: ["performances", "search", searchBy, keyword],
-    queryFn: ({ pageParam }) => searchPerformancesPage(keyword, searchBy, pageParam),
+    queryFn: ({ pageParam }) =>
+      searchPerformancesPage(keyword, searchBy, pageParam),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
     enabled: keyword !== "",
@@ -34,9 +38,21 @@ export function useSearchPerformances(query: string, searchBy: PerformanceSearch
       return {
         items: [...merged.values()],
         partial: data.pages.some((p) => p.partial),
+        pageCount: data.pages.length,
       };
     },
   });
+
+  const { data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } =
+    result;
+  useEffect(() => {
+    if (!data || data.items.length > 0) return;
+    if (!hasNextPage || isFetching || isFetchNextPageError) return;
+    if (data.pageCount >= AUTO_NEXT_MAX_PAGES) return;
+    void fetchNextPage();
+  }, [data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+
+  return result;
 }
 
 // 공연 상세 (날짜·회차). kopisId가 없으면 요청하지 않아요

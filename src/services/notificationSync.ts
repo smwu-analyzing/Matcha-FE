@@ -4,7 +4,8 @@ import {
   saveNotificationPreferences,
   unregisterPushInstallation,
 } from "../api/notifications";
-import { preparePush } from "../lib/firebase";
+import { preparePush, resetPush } from "../lib/firebase";
+import { reconcileReservations } from "./alertReservation";
 import { getInstallationId } from "../utils/installationId";
 import {
   getNotificationState,
@@ -61,7 +62,7 @@ const writeCleanupDone = (done: boolean) => {
   }
 };
 
-async function registerPush(installationId: string) {
+async function registerPush(installationId: string, retried = false) {
   const fid = await preparePush();
   if (!fid) return;
   if (readRegisteredFid() === fid) return;
@@ -71,9 +72,16 @@ async function registerPush(installationId: string) {
     await registerPushInstallation(installationId, fid);
     writeRegisteredFid(fid);
   } catch (error) {
-    // 409: 이 FID가 이미 다른 설치에 연결되어 있어요. 다시 시도해도 같아서 기록만 남겨요
+    // 409: 이 FID가 이미 다른 설치에 연결되어 있어요. 새 FID를 받아서 한 번만 다시 등록해요
     if (error instanceof ApiError && error.status === 409) {
-      console.warn("[notification] FID가 이미 등록되어 있어요.");
+      if (!retried) {
+        console.warn(
+          "[notification] FID가 이미 등록되어 있어 새로 발급받아요.",
+        );
+        await resetPush();
+        return registerPush(installationId, true);
+      }
+      console.warn("[notification] FID 등록 충돌이 계속돼요.");
       return;
     }
     throw error;
@@ -97,12 +105,13 @@ async function unregisterIfRevoked(installationId: string) {
 // 마지막으로 서버와 맞춘 상태 (권한 + 설정). 같으면 다시 보내지 않아요
 let lastSynced: string | null = null;
 
-async function syncNow() {
+// 알림 설정이 서버에 저장된 상태면 true (저장에 실패했으면 false)
+async function syncNow(): Promise<boolean> {
   const installationId = getInstallationId();
   const state = getNotificationState();
   const preferences = toPreferences();
   const signature = `${state}:${JSON.stringify(preferences)}`;
-  if (signature === lastSynced) return;
+  if (signature === lastSynced) return true;
 
   // 다른 상태로 바꾸는 요청을 시작하니 이전 완료 기록은 지워요.
   // 서버에는 적용됐는데 응답이 유실돼도, 예전 상태로 돌아갔을 때 요청이 생략되지 않아요
@@ -111,10 +120,10 @@ async function syncNow() {
   if (state === "denied") {
     await unregisterIfRevoked(installationId);
     lastSynced = signature;
-    return;
+    return true;
   }
   // 알림을 허용하지 않은 사용자의 정보는 서버에 보내지 않아요
-  if (state !== "granted") return;
+  if (state !== "granted") return true;
 
   const results = await Promise.allSettled([
     saveNotificationPreferences(installationId, preferences),
@@ -129,15 +138,38 @@ async function syncNow() {
   }
   // 실패했으면 기록하지 않아서, 다음 기회(창 복귀 등)에 다시 시도해요
   if (!failed) lastSynced = signature;
+  // 예약은 서버에 저장이 확인된 알림 시간으로만 만들어요
+  return results[0].status === "fulfilled";
 }
 
 // 동시에 여러 번 불려도 순서대로 한 번씩만 실행해요
 let queue: Promise<void> = Promise.resolve();
 const enqueueSync = () => {
-  queue = queue.then(syncNow).catch((error) => {
-    console.warn("[notification] 서버 동기화 실패", error);
-  });
+  queue = queue
+    // 알림을 끄는 경우: 푸시 등록이 해제되기 전에 서버 예약부터 취소해요
+    .then(() => reconcileReservations(true))
+    .catch((error) => {
+      console.warn("[notification] 알림 예약 취소 실패", error);
+    })
+    .then(async () => {
+      let saved = false;
+      try {
+        saved = await syncNow();
+      } catch (error) {
+        console.warn("[notification] 서버 동기화 실패", error);
+      }
+      // 설정·푸시 등록이 끝난 뒤에 알림 예약을 맞춰요
+      if (saved) await reconcileReservations();
+    })
+    .catch((error) => {
+      console.warn("[notification] 알림 예약 실패", error);
+    });
 };
+
+// 귀가 계획을 확정했을 때 불러요. 설정과 같이 바로 서버에 맞춰요
+export function requestReservationSync() {
+  enqueueSync();
+}
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 const scheduleSync = () => {

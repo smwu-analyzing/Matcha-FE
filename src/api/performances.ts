@@ -34,14 +34,20 @@ export async function searchPerformancesPage(
   searchBy: PerformanceSearchBy,
   page = 1,
 ): Promise<PerformanceSearchPage> {
+  // 아티스트 검색은 서버가 출연진을 일부만 훑어서 놓칠 수 있어요.
+  // 공연명에 아티스트 이름이 들어 있는 경우가 많아서, 공연명 검색도 함께 돌려 합쳐요
+  const modes: PerformanceSearchBy[] =
+    searchBy === "artist" ? ["artist", "performance"] : ["performance"];
   const results = await Promise.allSettled(
-    (["ongoing", "upcoming"] as const).map((status) =>
-      apiClient.get<PerformanceSearchResponse>("/performances/search", {
-        params: { query, search_by: searchBy, status, page, size: 20 },
-      }),
+    modes.flatMap((mode) =>
+      (["ongoing", "upcoming"] as const).map((status) =>
+        apiClient.get<PerformanceSearchResponse>("/performances/search", {
+          params: { query, search_by: mode, status, page, size: 20 },
+        }),
+      ),
     ),
   );
-  // 한쪽(예정/공연중)만 실패해도 성공한 쪽 결과는 보여줘요. 둘 다 실패하면 오류예요
+  // 일부 요청만 실패해도 성공한 쪽 결과는 보여줘요. 전부 실패하면 오류예요
   const responses = results.flatMap((r) =>
     r.status === "fulfilled" ? [r.value] : [],
   );
