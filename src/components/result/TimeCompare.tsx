@@ -2,7 +2,8 @@ type Axis = {
   start: string
   end: string
   exit: string
-  lastTrain: string
+  // 기차(막차) 시각. 기준이 없으면 표시하지 않아요
+  lastTrain?: string
   endFrom: string
   endTo: string
 }
@@ -12,14 +13,21 @@ const toMinutes = (hhmm: string) => {
   return h * 60 + m
 }
 
-export default function TimeCompare({ axis }: { axis: Axis }) {
+export default function TimeCompare({
+  axis,
+  trainLabel = '막차',
+}: {
+  axis: Axis
+  // 기준 시각의 이름 (기차를 등록했으면 '기차')
+  trainLabel?: string
+}) {
   const start = toMinutes(axis.start)
   const range = toMinutes(axis.end) - start
   // 시각 → 막대 위 위치(%)
   const pct = (hhmm: string) => ((toMinutes(hhmm) - start) / range) * 100
 
   const exitAt = pct(axis.exit)
-  const trainAt = pct(axis.lastTrain)
+  const trainAt = axis.lastTrain ? pct(axis.lastTrain) : null
   const endFrom = pct(axis.endFrom)
   const endTo = pct(axis.endTo)
 
@@ -36,22 +44,26 @@ export default function TimeCompare({ axis }: { axis: Axis }) {
           className="absolute top-[22px] size-4 -translate-x-1/2 rounded-full bg-green-600 ring-2 ring-gray-0"
           style={{ left: `${exitAt}%` }}
         />
-        <span
-          className="absolute top-[19px] h-[22px] w-[3px] -translate-x-1/2 rounded-sm bg-pink-500"
-          style={{ left: `${trainAt}%` }}
-        />
+        {trainAt !== null && (
+          <span
+            className="absolute top-[19px] h-[22px] w-[3px] -translate-x-1/2 rounded-sm bg-pink-500"
+            style={{ left: `${trainAt}%` }}
+          />
+        )}
         <p
           className="absolute top-0.5 -translate-x-1/2 whitespace-nowrap text-micro text-green-700"
           style={{ left: `${exitAt}%` }}
         >
           권장 퇴장 {axis.exit}
         </p>
-        <p
-          className="absolute top-0.5 -translate-x-1/2 whitespace-nowrap text-micro text-gray-900"
-          style={{ left: `${trainAt}%` }}
-        >
-          막차 {axis.lastTrain}
-        </p>
+        {trainAt !== null && (
+          <p
+            className="absolute top-0.5 -translate-x-1/2 whitespace-nowrap text-micro text-gray-900"
+            style={{ left: `${trainAt}%` }}
+          >
+            {trainLabel} {axis.lastTrain}
+          </p>
+        )}
         <p
           className="absolute top-[44px] -translate-x-1/2 whitespace-nowrap text-micro text-gray-600"
           style={{ left: `${(endFrom + endTo) / 2}%` }}

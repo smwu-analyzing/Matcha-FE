@@ -10,33 +10,14 @@ import { RESULT } from "../../constants/return";
 import { getStatus } from "../../constants/status";
 import { useReturnPercent } from "../../hooks/useReturnPercent";
 import { useReturnStore } from "../../stores/returnStore";
+import { toShowCard } from "../../api/mappers";
+import { formatClock, formatTime } from "../../utils/show";
 import type { Show } from "../../types/show";
+import { useUpcomingShows } from "../../hooks/usePerformances";
 import {
   getNotificationState,
   isNotificationOn,
 } from "../../utils/notification";
-
-// TODO: API 연동 전 임시 데이터
-const UPCOMING_SHOWS: Show[] = [
-  {
-    id: 1,
-    title: "A그룹 WORLD TOUR IN SEOUL",
-    date: "2026.12.05(토) 18:00",
-    venue: "KSPO DOME",
-  },
-  {
-    id: 2,
-    title: "B그룹 단독 콘서트",
-    date: "2026.12.13(일) 17:00",
-    venue: "KSPO DOME",
-  },
-  {
-    id: 3,
-    title: "C그룹 팬콘서트",
-    date: "2026.12.20(일) 15:00",
-    venue: "KSPO DOME",
-  },
-];
 
 type HomePageProps = {
   // 미리보기처럼 값을 직접 넘기면 그 값을 써요.
@@ -47,6 +28,20 @@ type HomePageProps = {
 export default function HomePage({ percent: percentOverride }: HomePageProps) {
   const navigate = useNavigate();
   const show = useReturnStore((s) => s.show);
+  const exitAt = useReturnStore((s) => s.exitAt);
+  const trainAt = useReturnStore((s) => s.trainAt);
+  const {
+    data: performances,
+    isPending: isShowsPending,
+    isError: isShowsError,
+    refetch: refetchShows,
+  } = useUpcomingShows();
+  const upcomingShows = (performances ?? []).map(toShowCard);
+
+  // 고른 공연의 날짜·회차를 정하러 공연 선택 화면으로 가요
+  const handleSelectShow = (card: Show) =>
+    navigate(`/show/select?kopis=${encodeURIComponent(card.id)}`);
+
   const livePercent = useReturnPercent();
   const percent = percentOverride !== undefined ? percentOverride : livePercent;
   const status = percent === null ? null : getStatus(percent);
@@ -73,10 +68,14 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
       ) : (
         <>
           <HeroCard
-            showTitle={show.title}
+            showTitle={show?.title ?? ""}
             percent={percent}
-            recommendedExit={RESULT.exitTime}
-            lastTrain={RESULT.axis.lastTrain}
+            recommendedExit={
+              exitAt === null
+                ? RESULT.exitTime
+                : formatTime(new Date(exitAt).toISOString())
+            }
+            lastTrain={trainAt === null ? RESULT.axis.lastTrain : formatClock(trainAt)}
           />
           {/* 막차를 놓친 경우(0%)에는 경로 보기 버튼이 없어요 */}
           {status !== "danger" && (
@@ -98,7 +97,14 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
         </>
       )}
 
-      <UpcomingShows shows={UPCOMING_SHOWS} />
+      <UpcomingShows
+        shows={upcomingShows}
+        loading={isShowsPending}
+        error={isShowsError}
+        onRetry={() => refetchShows()}
+        onViewAll={() => navigate("/show/select")}
+        onSelectShow={handleSelectShow}
+      />
     </main>
   );
 }
