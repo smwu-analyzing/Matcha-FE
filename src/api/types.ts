@@ -144,6 +144,31 @@ export type PushInstallation = {
   updated_at: string;
 };
 
+// POST /performances/{id}/notifications/exit - AI 예상 퇴장 시각 알림 예약
+export type ExitNotificationBody = {
+  installation_id: string;
+  click_url?: string;
+};
+
+// POST /performances/{id}/notifications/last-train-risk - 막차 위험 알림 예약
+export type LastTrainRiskNotificationBody = {
+  installation_id: string;
+  destination: { latitude: number; longitude: number; name: string };
+  click_url?: string;
+};
+
+export type NotificationReservation = {
+  notification_id: string;
+  performance_id: number;
+  installation_id: string;
+  notification_type: "exit" | "last_train_risk";
+  // 막차 위험 알림만: 위험이 없으면 false (예약을 만들지 않고 기존 예약도 취소돼요)
+  scheduled?: boolean;
+  reference_at: string;
+  scheduled_at: string | null;
+  status: string;
+};
+
 // ---- 공연 회차 분석 (서버에 확정된 공연 + AI 퇴장 예상) ----
 
 export type VenueSummary = {
@@ -232,7 +257,11 @@ export type TransitRoute = {
   total_distance_m: number;
   total_duration_sec: number;
   transfers: number;
-  fare?: { value: number | null; minimum?: number | null; maximum?: number | null } | null;
+  fare?: {
+    value: number | null;
+    minimum?: number | null;
+    maximum?: number | null;
+  } | null;
   steps: TransitStep[];
 };
 

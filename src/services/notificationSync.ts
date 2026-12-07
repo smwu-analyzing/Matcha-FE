@@ -4,7 +4,8 @@ import {
   saveNotificationPreferences,
   unregisterPushInstallation,
 } from "../api/notifications";
-import { preparePush } from "../lib/firebase";
+import { preparePush, resetPush } from "../lib/firebase";
+import { reconcileReservations } from "./alertReservation";
 import { getInstallationId } from "../utils/installationId";
 import {
   getNotificationState,
@@ -61,7 +62,7 @@ const writeCleanupDone = (done: boolean) => {
   }
 };
 
-async function registerPush(installationId: string) {
+async function registerPush(installationId: string, retried = false) {
   const fid = await preparePush();
   if (!fid) return;
   if (readRegisteredFid() === fid) return;
@@ -71,9 +72,14 @@ async function registerPush(installationId: string) {
     await registerPushInstallation(installationId, fid);
     writeRegisteredFid(fid);
   } catch (error) {
-    // 409: 이 FID가 이미 다른 설치에 연결되어 있어요. 다시 시도해도 같아서 기록만 남겨요
+    // 409: 이 FID가 이미 다른 설치에 연결되어 있어요. 새 FID를 받아서 한 번만 다시 등록해요
     if (error instanceof ApiError && error.status === 409) {
-      console.warn("[notification] FID가 이미 등록되어 있어요.");
+      if (!retried) {
+        console.warn("[notification] FID가 이미 등록되어 있어 새로 발급받아요.");
+        await resetPush();
+        return registerPush(installationId, true);
+      }
+      console.warn("[notification] FID 등록 충돌이 계속돼요.");
       return;
     }
     throw error;
@@ -134,10 +140,22 @@ async function syncNow() {
 // 동시에 여러 번 불려도 순서대로 한 번씩만 실행해요
 let queue: Promise<void> = Promise.resolve();
 const enqueueSync = () => {
-  queue = queue.then(syncNow).catch((error) => {
-    console.warn("[notification] 서버 동기화 실패", error);
-  });
+  queue = queue
+    .then(syncNow)
+    .catch((error) => {
+      console.warn("[notification] 서버 동기화 실패", error);
+    })
+    // 설정·푸시 등록이 끝난 뒤에 알림 예약을 맞춰요
+    .then(reconcileReservations)
+    .catch((error) => {
+      console.warn("[notification] 알림 예약 실패", error);
+    });
 };
+
+// 귀가 계획을 확정했을 때 불러요. 설정과 같이 바로 서버에 맞춰요
+export function requestReservationSync() {
+  enqueueSync();
+}
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 const scheduleSync = () => {
