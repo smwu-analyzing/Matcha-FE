@@ -11,6 +11,7 @@ import { getStatus } from "../../constants/status";
 import { useReturnPercent } from "../../hooks/useReturnPercent";
 import { useReturnStore } from "../../stores/returnStore";
 import { toShowCard } from "../../api/mappers";
+import { formatClock, formatTime } from "../../utils/show";
 import type { Show } from "../../types/show";
 import { useUpcomingShows } from "../../hooks/usePerformances";
 import {
@@ -27,6 +28,8 @@ type HomePageProps = {
 export default function HomePage({ percent: percentOverride }: HomePageProps) {
   const navigate = useNavigate();
   const show = useReturnStore((s) => s.show);
+  const exitAt = useReturnStore((s) => s.exitAt);
+  const trainAt = useReturnStore((s) => s.trainAt);
   const {
     data: performances,
     isPending: isShowsPending,
@@ -67,8 +70,12 @@ export default function HomePage({ percent: percentOverride }: HomePageProps) {
           <HeroCard
             showTitle={show?.title ?? ""}
             percent={percent}
-            recommendedExit={RESULT.exitTime}
-            lastTrain={RESULT.axis.lastTrain}
+            recommendedExit={
+              exitAt === null
+                ? RESULT.exitTime
+                : formatTime(new Date(exitAt).toISOString())
+            }
+            lastTrain={trainAt === null ? RESULT.axis.lastTrain : formatClock(trainAt)}
           />
           {/* 막차를 놓친 경우(0%)에는 경로 보기 버튼이 없어요 */}
           {status !== "danger" && (

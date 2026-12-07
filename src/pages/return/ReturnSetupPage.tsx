@@ -23,7 +23,7 @@ const DESTINATION_PICK_MESSAGE = "검색 결과에서 귀가 목적지를 선택
 // 03 귀가 설정
 export default function ReturnSetupPage() {
   const navigate = useNavigate();
-  const { show, trains, selectedTrainId, destination, setDestination } =
+  const { show, trains, selectedTrainId, selectTrain, destination, setDestination } =
     useReturnStore();
   const selectedTrain = trains.find((t) => t.id === selectedTrainId);
   const { message, show: showToast } = useToast();
@@ -113,9 +113,24 @@ export default function ReturnSetupPage() {
         <section className="flex flex-col gap-[10px]">
           <h2 className="text-title-s text-gray-900">고정 이동수단</h2>
           {selectedTrain && (
-            <div className="flex items-center gap-3 rounded-input border-[1.5px] border-pink-300 bg-gray-0 p-[14px]">
-              <TrainSummary train={selectedTrain} active />
-            </div>
+            <>
+              <div className="flex items-center gap-3 rounded-input border-[1.5px] border-pink-300 bg-gray-0 p-[14px]">
+                <TrainSummary train={selectedTrain} active />
+              </div>
+              {/* TODO: 디자인 확인 필요 (기차를 타지 않는 경우) */}
+              <button
+                type="button"
+                onClick={() => selectTrain(null)}
+                className="self-end text-caption-r text-gray-600 underline"
+              >
+                기차 안 타요
+              </button>
+            </>
+          )}
+          {!selectedTrain && (
+            <p className="text-caption-r text-gray-600">
+              기차를 타지 않으면 위험도 없이 도착 예상 시각만 알려드려요.
+            </p>
           )}
           <button
             type="button"
