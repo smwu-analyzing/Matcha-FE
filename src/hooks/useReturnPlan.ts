@@ -1,8 +1,9 @@
-import { pickBestRoute, toExitView } from "../api/mappers";
+import { pickBestRoute, toExitView, toRecommendationView } from "../api/mappers";
 import type { PlaceItem } from "../api/types";
 import { useReturnStore } from "../stores/returnStore";
 import { parseTrainDeparture, planForTrain } from "../utils/trainPlan";
 import { useExitAnalysis } from "./useExitAnalysis";
+import { useExitRecommendation } from "./useExitRecommendation";
 import { usePlaceSearch } from "./usePlaceSearch";
 import { usePublicTransit } from "./usePublicTransit";
 
@@ -81,6 +82,26 @@ export function useReturnPlan() {
   );
   const route = transit.data ? pickBestRoute(transit.data.routes) : null;
 
+  // 서버가 계산한 권장 퇴장 시각·막차 위험도. 실패하거나 unknown이면 아래 plan(직접 계산)을 써요
+  // 기차를 탈 때 destination은 기차 출발역이에요 (서버는 공연장 → 출발역까지만 계산해요)
+  const performanceId = analysis.data?.performanceId;
+  const recommendation = useExitRecommendation(
+    performanceId !== undefined && target && targetReady
+      ? {
+          performance_id: performanceId,
+          destination: {
+            latitude: target.latitude,
+            longitude: target.longitude,
+            name: target.name.slice(0, 100),
+          },
+          ...(trainStatus === "ok" && trainDepartAt !== null
+            ? { train_departure_at: new Date(trainDepartAt).toISOString() }
+            : {}),
+        }
+      : null,
+  );
+  const serverPlan = recommendation.data ? toRecommendationView(recommendation.data) : null;
+
   const plan =
     exit && route && trainStatus === "ok" && trainDepartAt !== null && showStartAt !== null
       ? planForTrain({
@@ -101,6 +122,8 @@ export function useReturnPlan() {
     trainStatus,
     target,
     plan,
+    serverPlan,
+    recommendation,
     analysis,
     station,
     transit,

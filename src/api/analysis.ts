@@ -2,6 +2,8 @@ import type { ReturnShow } from "../types/return";
 import { ApiError, apiClient } from "./client";
 import type {
   ExitEstimate,
+  ExitRecommendation,
+  ExitRecommendationBody,
   RegisteredPerformance,
   RegisteredPerformanceDetail,
   VenueSummary,
@@ -64,6 +66,24 @@ export async function fetchExitAnalysis(
       estimate,
       venue: registered.venue,
     };
+  } catch (error) {
+    if (isUnsupported(error)) return null;
+    throw error;
+  }
+}
+
+// POST /exit-recommendations - AI 퇴장 예상과 지하철 막차 시간표를 비교한 권장 퇴장 시각
+// 계산할 수 없으면(404/422) null이에요. 그 밖의 오류는 던져요
+export async function fetchExitRecommendation(
+  body: ExitRecommendationBody,
+): Promise<ExitRecommendation | null> {
+  try {
+    const { data } = await apiClient.post<ExitRecommendation>(
+      "/exit-recommendations",
+      body,
+      { timeout: 20_000 },
+    );
+    return data;
   } catch (error) {
     if (isUnsupported(error)) return null;
     throw error;

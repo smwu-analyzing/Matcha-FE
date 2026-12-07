@@ -3,7 +3,6 @@ import { ApiError } from "../../api/client";
 import { Button } from "../../components/common";
 import { PageLayout } from "../../components/layout";
 import { FactsList, RiskBadge, TimeCompare } from "../../components/result";
-import { RESULT } from "../../constants/return";
 import { useReturnPlan } from "../../hooks/useReturnPlan";
 import { useReturnStore } from "../../stores/returnStore";
 import { loadAlertSettings } from "../../utils/notification";
@@ -27,6 +26,8 @@ export default function ResultPage() {
     trainStatus,
     target,
     plan,
+    serverPlan,
+    recommendation,
     analysis,
     station,
     transit,
@@ -34,7 +35,10 @@ export default function ResultPage() {
   const { exitAlert, timing } = loadAlertSettings();
 
   const isLoading =
-    analysis.isLoading || station.isLoading || transit.isLoading;
+    analysis.isLoading ||
+    station.isLoading ||
+    transit.isLoading ||
+    recommendation.isLoading;
   const transitFailed = transit.isError;
   const noRoute =
     transit.error instanceof ApiError &&
@@ -42,14 +46,20 @@ export default function ResultPage() {
     transit.error.code !== "VALIDATION_ERROR";
 
   // 권장 퇴장 시각: 기차를 반영했으면 계산한 값, 아니면 AI 예상 퇴장 시각, 둘 다 없으면 임시 값
-  const exitTime = plan
-    ? formatClock(plan.recommendedExitAt)
-    : (exit?.exitTime ?? RESULT.exitTime);
-  const alertTime = subtractMinutes(exitTime, timing);
+  // 서버가 계산한 값이 있으면 그걸 우선 쓰고, 없으면 직접 계산한 값을 써요
+  const recommendedExitMs =
+    serverPlan?.recommendedExitAt ?? plan?.recommendedExitAt ?? null;
+  // 분석을 쓸 수 없으면 예시 값을 섞지 않고 알 수 없음으로 보여줘요
+  const exitTime =
+    recommendedExitMs !== null
+      ? formatClock(recommendedExitMs)
+      : (exit?.exitTime ?? null);
+  const risk = serverPlan?.risk ?? plan?.risk ?? null;
+  const alertTime = exitTime ? subtractMinutes(exitTime, timing) : null;
 
   // 분석 결과가 있으면 실제 값만 보여줘요 (임시 값을 섞으면 헷갈려요)
   const facts: Fact[] = (() => {
-    if (!exit) return RESULT.facts;
+    if (!exit) return [];
     const list: Fact[] = [
       {
         label: "예상 종료 시각",
@@ -57,14 +67,23 @@ export default function ResultPage() {
         sub: `(${exit.endFrom}~${exit.endTo})`,
       },
     ];
+    // 기차를 타면 "기차 탑승 시간", 안 타면 "막차 탑승 시간"을 보여줘요
     if (plan && train) {
+      // 등록한 기차의 출발 시각
       list.push({
-        label: "막차 승차 시간",
+        label: "기차 탑승 시간",
         value: formatClock(plan.trainDepartAt),
         sub: `${train.number ? `${train.type} ${train.number}` : train.type} · ${train.from}`,
       });
+    } else if (serverPlan?.lastTrainAt != null) {
+      // 서버가 지하철 막차를 확인한 경우
+      list.push({
+        label: "막차 탑승 시간",
+        value: formatClock(serverPlan.lastTrainAt),
+        sub: serverPlan.boardingStation ?? undefined,
+      });
     } else {
-      // 기차가 없으면 경로의 첫 지하철 탑승 시각을 보여줘요 (막차 시각은 서버 API가 생기면 교체)
+      // 막차를 확인하지 못했으면, 경로의 첫 지하철 탑승 시각을 보여줘요
       const subwayIdx =
         route?.steps.findIndex((st) => st.mode === "subway") ?? -1;
       if (route && subwayIdx >= 0) {
@@ -72,15 +91,14 @@ export default function ResultPage() {
           .slice(0, subwayIdx)
           .reduce((sum, st) => sum + st.duration_sec, 0);
         list.push({
-          label: "지하철 탑승 시간",
+          label: "막차 탑승 시간",
           value: formatClock(exit.exitAt + beforeSec * 1000),
-          sub: "(권장 퇴장 시 기준)",
+          sub: "(권장 퇴장 시 지하철 탑승 기준)",
         });
       } else {
         list.push({
-          label: "막차 승차 시간",
-          value: "-",
-          sub: "(기차를 등록하면 표시돼요)",
+          label: "막차 탑승 시간",
+          value: "확인 불가",
         });
       }
     }
@@ -103,8 +121,12 @@ export default function ResultPage() {
   })();
 
   const axis = (() => {
-    if (!exit) return RESULT.axis;
-    const lastTrain = plan ? formatClock(plan.trainDepartAt) : undefined;
+    if (!exit || !exitTime) return null;
+    const lastTrain = plan
+      ? formatClock(plan.trainDepartAt)
+      : serverPlan?.lastTrainAt != null
+        ? formatClock(serverPlan.lastTrainAt)
+        : undefined;
     const times = [
       exitTime,
       exit.endFrom,
@@ -124,7 +146,10 @@ export default function ResultPage() {
 
   // 알림 설정을 시작하면 귀가 계획이 확정돼서 홈이 실시간 상태로 바뀌어요
   const handleSetAlert = () => {
-    confirmPlan(plan?.recommendedExitAt ?? exit?.exitAt, plan?.trainDepartAt);
+    confirmPlan(
+      recommendedExitMs ?? exit?.exitAt,
+      plan?.trainDepartAt ?? serverPlan?.lastTrainAt ?? undefined,
+    );
     navigate(getNotificationRoute());
   };
 
@@ -139,9 +164,11 @@ export default function ResultPage() {
   const notice = (() => {
     if (!exit) {
       return analysis.isError
-        ? "분석 정보를 불러오지 못해 예시 값으로 보여드려요."
-        : "아직 분석을 지원하지 않는 공연이라 예시 값으로 보여드려요.";
+        ? "분석 정보를 불러오지 못했어요."
+        : "아직 분석을 지원하지 않는 공연이에요.";
     }
+    if (!risk && serverPlan?.reason)
+      return `막차를 확인하지 못했어요. ${serverPlan.reason}`;
     if (plan && target) {
       return `기차 출발 ${BOARDING_BUFFER_MIN}분 전에 ${target.name}에 도착하는 것을 기준으로 계산했어요. 실시간 지연은 반영되지 않아요.`;
     }
@@ -196,30 +223,41 @@ export default function ResultPage() {
         <>
           <section className="flex flex-col gap-1 rounded-card bg-green-600 p-5">
             <p className="text-caption-m text-green-100">권장 퇴장 시각</p>
-            <p className="text-display-xl text-gray-0">{exitTime}</p>
-            <p className="text-caption-r text-green-100">
-              {exitAlert
-                ? `공연 중 ${alertTime}에 알림을 보내드려요`
-                : "퇴장 알림이 꺼져 있어요"}
-            </p>
+            {exitTime ? (
+              <>
+                <p className="text-display-xl text-gray-0">{exitTime}</p>
+                <p className="text-caption-r text-green-100">
+                  {exitAlert
+                    ? `공연 중 ${alertTime}에 알림을 보내드려요`
+                    : "퇴장 알림이 꺼져 있어요"}
+                </p>
+              </>
+            ) : (
+              <p className="py-3 text-title-2xl text-gray-0">확인 불가</p>
+            )}
           </section>
 
-          {/* 위험도는 기차 같은 기준 시각이 있을 때만 계산해요. 분석을 못 쓰는 공연은 예시 값이에요 */}
-          {(plan || !exit) && (
-            <section className="flex flex-col gap-[10px] rounded-input border-[1.5px] border-pink-300 bg-gray-0 p-4">
-              <RiskBadge
-                status={(plan?.risk ?? RESULT.risk).status}
-                label={(plan?.risk ?? RESULT.risk).label}
-                level={(plan?.risk ?? RESULT.risk).level}
-              />
-              <p className="text-body-m-bold text-gray-900">
-                {(plan?.risk ?? RESULT.risk).message}
-              </p>
-            </section>
-          )}
+          {exit &&
+            (risk ? (
+              <section className="flex flex-col gap-[10px] rounded-input border-[1.5px] border-pink-300 bg-gray-0 p-4">
+                <RiskBadge
+                  status={risk.status}
+                  label={risk.label}
+                  level={risk.level}
+                />
+                <p className="text-body-m-bold text-gray-900">{risk.message}</p>
+              </section>
+            ) : (
+              <section className="flex items-center justify-between rounded-input border-[1.5px] border-gray-200 bg-gray-0 px-4 py-[14px]">
+                <p className="text-body-m text-gray-600">위험도</p>
+                <p className="text-title-s text-gray-900">확인 불가</p>
+              </section>
+            ))}
 
-          <FactsList facts={facts} />
-          <TimeCompare axis={axis} trainLabel={plan ? "기차" : "막차"} />
+          {facts.length > 0 && <FactsList facts={facts} />}
+          {axis && (
+            <TimeCompare axis={axis} trainLabel={plan ? "기차" : "막차"} />
+          )}
 
           <p className="text-center text-caption-r text-gray-500">
             {notice}
