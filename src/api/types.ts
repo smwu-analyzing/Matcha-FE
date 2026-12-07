@@ -143,3 +143,102 @@ export type PushInstallation = {
   created_at: string;
   updated_at: string;
 };
+
+// ---- 공연 회차 분석 (서버에 확정된 공연 + AI 퇴장 예상) ----
+
+export type VenueSummary = {
+  id: number;
+  name: string;
+  address: string;
+  location: GeoPoint;
+  kopis_venue_id: string;
+  // 공연장 기본 퇴장 소요 시간(분)
+  default_exit_min: number;
+};
+
+// 서버가 AI에 넘기려고 저장한 공연 정보 (앱이 따로 보내지 않아도 돼요)
+export type AiInput = {
+  artist: string;
+  tour_name: string;
+  concert_type: "concert" | "fancon" | "fanmeeting";
+  is_final_show: boolean;
+};
+
+// 서버 내부 공연 회차
+export type RegisteredPerformance = {
+  // 내부 공연 회차 식별자 (분석 API에서 써요)
+  id: number;
+  artist_name: string;
+  concert_name: string;
+  performance_type: string;
+  // YYYY-MM-DD
+  performance_date: string;
+  scheduled_start_at: string;
+  official_runtime_min: number | null;
+  show_sequence: number;
+  kopis_id: string;
+  status: string;
+  venue: VenueSummary;
+  ai_input?: AiInput | null;
+};
+
+export type ExitEstimate = {
+  // 공연 종료 예상 시각 (50 / 80 / 90 백분위)
+  p50_end_time: string;
+  p80_end_time: string;
+  p90_end_time: string;
+  // 공연장에 기본 퇴장 소요 시간이 없으면 null이에요
+  default_exit_min: number | null;
+  // 퇴장 예상 시각 (p90 종료 시각 + 공연장 기본 퇴장 소요 시간). 계산하지 못하면 null이에요
+  estimated_exit_at: string | null;
+  prediction_method: string;
+  same_tour_history_exists: boolean;
+  model_version: string;
+  note: string | null;
+};
+
+export type RegisteredPerformanceDetail = RegisteredPerformance & {
+  // AI 입력값이 없는 회차에서는 없을 수 있어요
+  exit_estimate?: ExitEstimate | null;
+};
+
+// ---- 대중교통 경로 (GET /routes/public-transit) ----
+
+export type PublicTransitParams = {
+  origin_latitude: number;
+  origin_longitude: number;
+  destination_latitude: number;
+  destination_longitude: number;
+  // 표시명 (1~100자)
+  origin_name?: string;
+  destination_name?: string;
+};
+
+export type TransitStep = {
+  // bus / subway / walk 등
+  mode: string;
+  guidance?: string | null;
+  distance_m: number;
+  duration_sec: number;
+  stops?: { name: string }[];
+  vehicles?: { name: string; type?: string | null }[];
+};
+
+export type TransitRoute = {
+  // bus / subway / bus_and_subway
+  mode: string;
+  total_distance_m: number;
+  total_duration_sec: number;
+  transfers: number;
+  fare?: { value: number | null; minimum?: number | null; maximum?: number | null } | null;
+  steps: TransitStep[];
+};
+
+export type PublicTransitResponse = {
+  provider: string;
+  routes: TransitRoute[];
+  landing_url?: string | null;
+  // 출발 시각 기준 막차 가능 여부까지 확인했는지 (현재는 false)
+  timetable_validated: boolean;
+  note?: string | null;
+};

@@ -34,13 +34,20 @@ export async function searchPerformancesPage(
   searchBy: PerformanceSearchBy,
   page = 1,
 ): Promise<PerformanceSearchPage> {
-  const responses = await Promise.all(
+  const results = await Promise.allSettled(
     (["ongoing", "upcoming"] as const).map((status) =>
       apiClient.get<PerformanceSearchResponse>("/performances/search", {
         params: { query, search_by: searchBy, status, page, size: 20 },
       }),
     ),
   );
+  // 한쪽(예정/공연중)만 실패해도 성공한 쪽 결과는 보여줘요. 둘 다 실패하면 오류예요
+  const responses = results.flatMap((r) =>
+    r.status === "fulfilled" ? [r.value] : [],
+  );
+  const failed = results.find((r) => r.status === "rejected");
+  if (responses.length === 0 && failed) throw failed.reason;
+
   const merged = new Map<string, KopisPerformanceItem>();
   for (const { data } of responses) {
     for (const item of data.items) {
@@ -53,7 +60,10 @@ export async function searchPerformancesPage(
     ),
     page,
     hasNext: responses.some(({ data }) => data.meta?.has_next === true),
-    partial: responses.some(({ data }) => data.meta?.partial === true),
+    // 한쪽이 실패했으면 일부 결과만 보이는 거예요
+    partial:
+      Boolean(failed) ||
+      responses.some(({ data }) => data.meta?.partial === true),
   };
 }
 

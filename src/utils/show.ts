@@ -52,3 +52,8 @@ export function formatDateRange(start: string, end: string): string {
   const b = describeDate(end);
   return `${first} ~ ${b.label}(${b.day})`;
 }
+
+// timestamp(ms) → "HH:mm" (한국 시간)
+export function formatClock(ms: number): string {
+  return formatTime(new Date(ms).toISOString());
+}
