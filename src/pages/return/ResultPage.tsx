@@ -6,6 +6,8 @@ import { FactsList, RiskBadge, TimeCompare } from "../../components/result";
 import { useReturnPlan } from "../../hooks/useReturnPlan";
 import { useReturnStore } from "../../stores/returnStore";
 import { loadAlertSettings } from "../../utils/notification";
+import { setReservationTarget } from "../../services/alertReservation";
+import { requestReservationSync } from "../../services/notificationSync";
 import { getNotificationRoute } from "../../utils/notificationRoute";
 import { formatClock } from "../../utils/show";
 import { fromMinutes, subtractMinutes, toMinutes } from "../../utils/time";
@@ -26,6 +28,8 @@ export default function ResultPage() {
     trainStatus,
     target,
     plan,
+    departAt,
+    routeView,
     serverPlan,
     recommendation,
     analysis,
@@ -49,7 +53,7 @@ export default function ResultPage() {
   // 서버가 계산한 값이 있으면 그걸 우선 쓰고, 없으면 직접 계산한 값을 써요
   const recommendedExitMs =
     serverPlan?.recommendedExitAt ?? plan?.recommendedExitAt ?? null;
-  // 분석을 쓸 수 없으면 예시 값을 섞지 않고 알 수 없음으로 보여줘요
+  // 분석을 쓸 수 없으면 예시 값을 섞지 않고 확인 불가으로 보여줘요
   const exitTime =
     recommendedExitMs !== null
       ? formatClock(recommendedExitMs)
@@ -82,25 +86,18 @@ export default function ResultPage() {
         value: formatClock(serverPlan.lastTrainAt),
         sub: serverPlan.boardingStation ?? undefined,
       });
+    } else if (routeView?.boardAt != null) {
+      // 막차는 모르지만 경로에 지하철이 있으면 예상 탑승 시각을 보여줘요 (막차가 아니라서 이름을 구분해요)
+      list.push({
+        label: "지하철 탑승 시간",
+        value: formatClock(routeView.boardAt),
+        sub: "(예상)",
+      });
     } else {
-      // 막차를 확인하지 못했으면, 경로의 첫 지하철 탑승 시각을 보여줘요
-      const subwayIdx =
-        route?.steps.findIndex((st) => st.mode === "subway") ?? -1;
-      if (route && subwayIdx >= 0) {
-        const beforeSec = route.steps
-          .slice(0, subwayIdx)
-          .reduce((sum, st) => sum + st.duration_sec, 0);
-        list.push({
-          label: "막차 탑승 시간",
-          value: formatClock(exit.exitAt + beforeSec * 1000),
-          sub: "(권장 퇴장 시 지하철 탑승 기준)",
-        });
-      } else {
-        list.push({
-          label: "막차 탑승 시간",
-          value: "확인 불가",
-        });
-      }
+      list.push({
+        label: "막차 탑승 시간",
+        value: "확인 불가",
+      });
     }
     if (route) {
       const minutes = Math.round(route.total_duration_sec / 60);
@@ -110,10 +107,11 @@ export default function ResultPage() {
         value: `${minutes}분`,
         sub: "(대중교통)",
       });
-      if (!plan) {
+      if (!plan && routeView) {
+        // 경로 상세와 같은 출발 시각·퇴장 혼잡 시간으로 계산한 값이에요
         list.push({
           label: "도착 예상 시각",
-          value: formatClock(exit.exitAt + route.total_duration_sec * 1000),
+          value: formatClock(routeView.arriveAt),
         });
       }
     }
@@ -146,10 +144,26 @@ export default function ResultPage() {
 
   // 알림 설정을 시작하면 귀가 계획이 확정돼서 홈이 실시간 상태로 바뀌어요
   const handleSetAlert = () => {
+    // 화면에 보이는 값과 같은 시각만 저장해요. 퇴장 시각이 없으면 비워 둬요
     confirmPlan(
-      recommendedExitMs ?? exit?.exitAt,
+      departAt ?? undefined,
       plan?.trainDepartAt ?? serverPlan?.lastTrainAt ?? undefined,
     );
+    // 서버에 알림을 예약해요. 알림 권한이 아직 없으면 허용한 뒤 설정이 저장될 때 예약돼요
+    const performanceId = analysis.data?.performanceId;
+    setReservationTarget(
+      performanceId !== undefined && target
+        ? {
+            performanceId,
+            destination: {
+              latitude: target.latitude,
+              longitude: target.longitude,
+              name: target.name.slice(0, 100),
+            },
+          }
+        : null,
+    );
+    requestReservationSync();
     navigate(getNotificationRoute());
   };
 
@@ -237,6 +251,7 @@ export default function ResultPage() {
             )}
           </section>
 
+          {/* 위험도: 계산했으면 보여주고, 막차를 확인하지 못했으면 확인 불가으로 보여줘요 */}
           {exit &&
             (risk ? (
               <section className="flex flex-col gap-[10px] rounded-input border-[1.5px] border-pink-300 bg-gray-0 p-4">

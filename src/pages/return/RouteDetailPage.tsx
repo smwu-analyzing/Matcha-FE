@@ -1,51 +1,34 @@
 import { useNavigate } from "react-router-dom";
-import { toTransitView } from "../../api/mappers";
 import { Button } from "../../components/common";
 import { PageLayout } from "../../components/layout";
 import { RouteSummary, RouteTimeline } from "../../components/route";
 import { useReturnPlan } from "../../hooks/useReturnPlan";
 import { useReturnStore } from "../../stores/returnStore";
+import { setReservationTarget } from "../../services/alertReservation";
+import { requestReservationSync } from "../../services/notificationSync";
 import { getNotificationRoute } from "../../utils/notificationRoute.ts";
-import { formatClock } from "../../utils/show";
 
 export default function RouteDetailPage() {
   const navigate = useNavigate();
   const confirmPlan = useReturnStore((s) => s.confirmPlan);
-  const { venue, exit, route, train, target, plan, serverPlan, analysis, station, transit } =
-    useReturnPlan();
+  const {
+    departAt,
+    target,
+    routeView: view,
+    plan,
+    serverPlan,
+    recommendation,
+    analysis,
+    station,
+    transit,
+  } = useReturnPlan();
 
-  // 출발 시각: 서버가 계산한 권장 퇴장 시각이 있으면 그걸 쓰고, 없으면 직접 계산한 값을 써요
-  // 서버 값은 '자리에서 일어나는 시각'이라 공연장을 빠져나오는 시간(퇴장 혼잡)을 따로 더해요
-  const serverExitAt = serverPlan?.recommendedExitAt ?? null;
-  const departAt = serverExitAt ?? plan?.recommendedExitAt ?? exit?.exitAt ?? null;
-  const crowdMin = serverExitAt !== null ? (venue?.default_exit_min ?? exit?.crowdMinutes ?? 0) : 0;
-
-  // 기차를 타면 역에 도착한 뒤 탑승까지 남는 시간을 안내해요
-  const arriveAtTarget =
-    departAt !== null && route ? departAt + (crowdMin * 60 + route.total_duration_sec) * 1000 : null;
-  const trainDepartAt = plan?.trainDepartAt ?? null;
-  const spareMin =
-    arriveAtTarget !== null && trainDepartAt !== null
-      ? Math.round((trainDepartAt - arriveAtTarget) / 60_000)
-      : null;
-  const destinationDesc =
-    target?.kind === "station"
-      ? train && spareMin !== null && spareMin >= 0
-        ? `기차 탑승역 · ${formatClock(trainDepartAt as number)} 출발, ${spareMin}분 전 도착`
-        : "기차 탑승역"
-      : "귀가 목적지";
-
-  const view =
-    venue && target && route && departAt !== null
-      ? toTransitView(route, departAt, venue.name, target.name, {
-          destinationDesc,
-          crowdMin,
-          origin: venue.location,
-          destination: { latitude: target.latitude, longitude: target.longitude },
-        })
-      : null;
-
-  const isLoading = analysis.isLoading || station.isLoading || transit.isLoading;
+  // 추천 조회가 끝날 때까지 기다려요. 조회가 실패하면 직접 계산한 값으로 계속해요
+  const isLoading =
+    analysis.isLoading ||
+    station.isLoading ||
+    transit.isLoading ||
+    recommendation.isLoading;
   const isError = analysis.isError || transit.isError;
 
   // TODO: 막차 시각까지 확인되는 API가 생기면 안내 문구를 바꿔요 (디자인 확인 필요)
@@ -58,7 +41,25 @@ export default function RouteDetailPage() {
         : "아직 경로 분석을 지원하지 않는 공연이에요.";
 
   const handleSetAlert = () => {
-    confirmPlan(serverExitAt ?? plan?.recommendedExitAt ?? exit?.exitAt, plan?.trainDepartAt);
+    confirmPlan(
+      departAt ?? undefined,
+      plan?.trainDepartAt ?? serverPlan?.lastTrainAt ?? undefined,
+    );
+    // 서버에 알림을 예약해요. 알림 권한이 아직 없으면 허용한 뒤 설정이 저장될 때 예약돼요
+    const performanceId = analysis.data?.performanceId;
+    setReservationTarget(
+      performanceId !== undefined && target
+        ? {
+            performanceId,
+            destination: {
+              latitude: target.latitude,
+              longitude: target.longitude,
+              name: target.name.slice(0, 100),
+            },
+          }
+        : null,
+    );
+    requestReservationSync();
     navigate(getNotificationRoute());
   };
 
@@ -78,7 +79,10 @@ export default function RouteDetailPage() {
       }
     >
       {isLoading ? (
-        <p role="status" className="py-16 text-center text-body-m text-gray-600">
+        <p
+          role="status"
+          className="py-16 text-center text-body-m text-gray-600"
+        >
           귀가 경로를 찾고 있어요...
         </p>
       ) : (
@@ -87,7 +91,9 @@ export default function RouteDetailPage() {
             <>
               <RouteSummary
                 totalMinutes={view.totalMinutes}
-                crowdMinutes={view.crowdMinutes > 0 ? view.crowdMinutes : undefined}
+                crowdMinutes={
+                  view.crowdMinutes > 0 ? view.crowdMinutes : undefined
+                }
                 depart={view.depart}
                 arrive={view.arrive}
                 segments={view.segments}
