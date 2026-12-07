@@ -109,11 +109,7 @@ export function pickBestRoute(routes: TransitRoute[]): TransitRoute | null {
   )[0];
 }
 
-const STEP_TITLE = {
-  walk: "도보 이동",
-  subway: "지하철 이동",
-  bus: "버스 이동",
-};
+const STEP_TITLE = { walk: "도보 이동", subway: "지하철 이동", bus: "버스 이동" };
 
 // 환승 안내는 "왕십리(성동구청)왕십리역 환승"처럼 역 이름이 이어져 와서 "역 이름 + 환승"으로 줄여요
 function stepTitle(
@@ -139,9 +135,7 @@ function distanceM(a: LatLng, b: LatLng): number {
   const dLng = rad(b.longitude - a.longitude);
   const h =
     Math.sin(dLat / 2) ** 2 +
-    Math.cos(rad(a.latitude)) *
-      Math.cos(rad(b.latitude)) *
-      Math.sin(dLng / 2) ** 2;
+    Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
@@ -168,12 +162,7 @@ export function toTransitView(
   const crowdMin = Math.max(0, Math.round(options.crowdMin ?? 0));
   const time = (ms: number) => formatTime(new Date(ms).toISOString());
   const steps: RouteStep[] = [
-    {
-      time: time(departAt),
-      title: originName,
-      desc: "공연장에서 출발",
-      kind: "start",
-    },
+    { time: time(departAt), title: originName, desc: "공연장에서 출발", kind: "start" },
   ];
   const segments: RouteSegment[] = [];
 
@@ -194,54 +183,35 @@ export function toTransitView(
     .reduce((sum, st) => sum + st.duration_sec, 0);
   const gapSec = Math.max(0, route.total_duration_sec - used);
   // 선 좌표로 앞(출발지 → 첫 지점)과 뒤(마지막 지점 → 도착지)의 거리를 재서 빠진 시간을 나눠요
-  const firstPoint = route.steps.find((st) => st.route_points?.length)
-    ?.route_points?.[0];
-  const lastWithPoints = [...route.steps]
-    .reverse()
-    .find((st) => st.route_points?.length);
-  const lastPoint =
-    lastWithPoints?.route_points?.[lastWithPoints.route_points.length - 1];
+  const firstPoint = route.steps.find((st) => st.route_points?.length)?.route_points?.[0];
+  const lastWithPoints = [...route.steps].reverse().find((st) => st.route_points?.length);
+  const lastPoint = lastWithPoints?.route_points?.[lastWithPoints.route_points.length - 1];
   const leadDist =
     origin && firstPoint
       ? distanceM(origin, { latitude: firstPoint[0], longitude: firstPoint[1] })
       : 0;
   const trailDist =
     destination && lastPoint
-      ? distanceM(
-          { latitude: lastPoint[0], longitude: lastPoint[1] },
-          destination,
-        )
+      ? distanceM({ latitude: lastPoint[0], longitude: lastPoint[1] }, destination)
       : 0;
   const trailSec =
-    leadDist + trailDist > 0
-      ? Math.round((gapSec * trailDist) / (leadDist + trailDist))
-      : 0;
+    leadDist + trailDist > 0 ? Math.round((gapSec * trailDist) / (leadDist + trailDist)) : 0;
   const leadSec = gapSec - trailSec;
-  const firstStop = route.steps.find((st) => st.stops?.length)?.stops?.[0]
-    ?.name;
-  const lastStops = [...route.steps]
-    .reverse()
-    .find((st) => st.stops?.length)?.stops;
+  const firstStop = route.steps.find((st) => st.stops?.length)?.stops?.[0]?.name;
+  const lastStops = [...route.steps].reverse().find((st) => st.stops?.length)?.stops;
   const lastStop = lastStops?.[lastStops.length - 1]?.name;
-  const walkStep = (
-    sec: number,
-    from: string | undefined,
-    to: string | undefined,
-  ) => {
+  const walkStep = (sec: number, from: string | undefined, to: string | undefined) => {
     const minutes = Math.max(1, Math.round(sec / 60));
     const range = from && to ? ` · ${from} → ${to}` : "";
-    steps.push({
-      time: time(cursor),
-      title: "도보 이동",
-      desc: `${minutes}분${range}`,
-      kind: "board",
-    });
+    steps.push({ time: time(cursor), title: "도보 이동", desc: `${minutes}분${range}`, kind: "board" });
     segments.push({ type: "walk", flex: sec });
     cursor += sec * 1000;
   };
 
   // 앞쪽 도보는 1분 이상일 때만 보여줘요
   if (leadSec >= 60) walkStep(leadSec, originName, firstStop);
+  // 짧아서 행을 생략한 앞쪽 도보도 시각에는 반영해요 (승차 시각이 앞당겨지지 않게)
+  else if (leadSec > 0) cursor += leadSec * 1000;
   let boardAt: number | null = null;
   for (const step of route.steps) {
     if (step.duration_sec <= 0) continue;
@@ -250,11 +220,10 @@ export function toTransitView(
     const minutes = Math.max(1, Math.round(step.duration_sec / 60));
     const stops = step.stops ?? [];
     const vehicle = step.vehicles?.[0];
-    const line = mode === "subway" ? parseLineKey(vehicle?.name) : undefined;
+    const line =
+      mode === "subway" ? parseLineKey(vehicle?.name) : undefined;
     const range =
-      stops.length >= 2
-        ? ` · ${stops[0].name} → ${stops[stops.length - 1].name}`
-        : "";
+      stops.length >= 2 ? ` · ${stops[0].name} → ${stops[stops.length - 1].name}` : "";
     if (mode === "subway" && boardAt === null) boardAt = cursor;
 
     steps.push({
@@ -304,34 +273,14 @@ const parseMs = (iso: string | null | undefined): number | null => {
 function riskView(risk: string, word: string): TrainRisk | null {
   switch (risk) {
     case "safe":
-      return {
-        status: "safe",
-        label: "위험도 낮음",
-        level: 1,
-        message: `끝까지 관람해도 ${word} 시간에 여유 있어요.`,
-      };
+      return { status: "safe", label: "위험도 낮음", level: 1, message: `끝까지 관람해도 ${word} 시간에 여유 있어요.` };
     case "caution":
-      return {
-        status: "caution",
-        label: "위험도 보통",
-        level: 2,
-        message: `공연이 예상보다 길어지면 ${word}가 빠듯할 수 있어요.`,
-      };
+      return { status: "caution", label: "위험도 보통", level: 2, message: `공연이 예상보다 길어지면 ${word}가 빠듯할 수 있어요.` };
     case "warn":
-      return {
-        status: "warn",
-        label: "위험도 높음",
-        level: 3,
-        message: `끝까지 관람하면 ${word}가 빠듯해요. 권장 시각에 맞춰 나가세요.`,
-      };
+      return { status: "warn", label: "위험도 높음", level: 3, message: `끝까지 관람하면 ${word}가 빠듯해요. 권장 시각에 맞춰 나가세요.` };
     case "danger":
       // TODO: 디자인 확인 필요 (라벨 문구)
-      return {
-        status: "danger",
-        label: "위험도 매우 높음",
-        level: 3,
-        message: `공연 도중에 나가야 ${word}를 탈 수 있어요.`,
-      };
+      return { status: "danger", label: "위험도 매우 높음", level: 3, message: `공연 도중에 나가야 ${word}를 탈 수 있어요.` };
     default:
       return null;
   }
@@ -363,9 +312,7 @@ export type RecommendationView = {
   reason: string | null;
 };
 
-export function toRecommendationView(
-  rec: ExitRecommendation,
-): RecommendationView {
+export function toRecommendationView(rec: ExitRecommendation): RecommendationView {
   const lt = rec.last_train;
   // 막차를 확인했으면(탈 수 있든 놓쳤든) 시각이 와요
   const checked = lt?.status === "available" || lt?.status === "missed";
@@ -377,9 +324,6 @@ export function toRecommendationView(
     lastTrainAt: checked ? parseMs(lt?.last_departure_at) : null,
     boardingStation: checked ? (lt?.boarding_station ?? null) : null,
     // 확인하지 못했을 때만 이유를 안내해요
-    reason:
-      rec.risk === "unknown" || lt?.status === "unknown"
-        ? lastTrainReasonText(lt?.reason ?? null)
-        : null,
+    reason: rec.risk === "unknown" || lt?.status === "unknown" ? lastTrainReasonText(lt?.reason ?? null) : null,
   };
 }

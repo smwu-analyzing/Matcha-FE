@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { INITIAL_TRAINS } from "../constants/return";
 import type { Destination, ReturnShow, Train } from "../types/return.ts";
 
@@ -74,6 +74,30 @@ export const useReturnStore = create<ReturnState>()(
     {
       // 새로고침해도 귀가 계획이 유지돼요
       name: "matcha:return-plan",
+      // 저장 공간이 가득 차거나 막혀 있어도 화면 이동과 알림 예약이 멈추지 않게 해요
+      storage: createJSONStorage(() => ({
+        getItem: (key) => {
+          try {
+            return localStorage.getItem(key);
+          } catch {
+            return null;
+          }
+        },
+        setItem: (key, value) => {
+          try {
+            localStorage.setItem(key, value);
+          } catch {
+            // 저장 실패는 무시해요 (이번 방문 동안은 메모리 상태를 써요)
+          }
+        },
+        removeItem: (key) => {
+          try {
+            localStorage.removeItem(key);
+          } catch {
+            // 무시해요
+          }
+        },
+      })),
       version: 1,
       partialize: (state) => ({
         show: state.show,

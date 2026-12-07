@@ -14,49 +14,117 @@ export type ReservationTarget = {
   destination: { latitude: number; longitude: number; name: string };
 };
 
-const STORAGE_KEY = "matcha:alert-reservation";
+const TARGET_KEY = "matcha:alert-target";
+const RESERVED_KEY = "matcha:alert-reservations";
+const FAILED_KEY = "matcha:alert-failed";
+// 확정한 계획은 이 기간이 지나면 버려요
+const TARGET_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-// 서버에 마지막으로 맞춘 예약 상태. 같으면 다시 보내지 않아요 (막차 위험 예약은 ODsay를 써요)
+// 공연별로 서버에 만들어 둔 예약. 같은 조건이면 다시 보내지 않아요 (막차 위험 예약은 ODsay를 써요)
 type Reserved = {
-  performanceId: number;
   exit: string | null;
   risk: string | null;
+  // 서버가 알려준 퇴장 알림 예정 시각
+  exitScheduledAt: string | null;
 };
+type ReservedMap = Record<string, Reserved>;
 
-let target: ReservationTarget | null = null;
-let reserved: Reserved | null = null;
-let loaded = false;
-// 이번 방문에서 실패한 예약. 창 복귀 때마다 같은 요청을 반복하지 않아요 (ODsay 호출 횟수 보호)
-const failed = new Set<string>();
-
-const loadReserved = (): Reserved | null => {
-  if (loaded) return reserved;
-  loaded = true;
+function readJson<T>(storage: Storage | undefined, key: string): T | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) reserved = JSON.parse(raw) as Reserved;
+    const raw = storage?.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
   } catch {
-    // 못 읽으면 처음부터 맞춰요
+    return null;
   }
-  return reserved;
-};
+}
 
-const saveReserved = (next: Reserved | null) => {
-  reserved = next;
-  loaded = true;
+function writeJson(storage: Storage | undefined, key: string, value: unknown) {
   try {
-    if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    else localStorage.removeItem(STORAGE_KEY);
+    if (value === null) storage?.removeItem(key);
+    else storage?.setItem(key, JSON.stringify(value));
   } catch {
     // 저장 실패는 무시해요
   }
+}
+
+const safeLocal = (): Storage | undefined => {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+};
+const safeSession = (): Storage | undefined => {
+  try {
+    return sessionStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+let target: ReservationTarget | null | undefined;
+let reserved: ReservedMap | undefined;
+// 이번 방문에서 실패한 예약. 창 복귀 때마다 같은 요청을 반복하지 않아요 (ODsay 호출 횟수 보호)
+let failed: Set<string> | undefined;
+// 새로 확정할 때마다 올라가요. 이전 확정의 늦은 응답이 현재 상태를 바꾸지 못하게 해요
+let generation = 0;
+
+const getTarget = (): ReservationTarget | null => {
+  if (target === undefined) {
+    const saved = readJson<{ at: number; target: ReservationTarget }>(
+      safeLocal(),
+      TARGET_KEY,
+    );
+    target =
+      saved && Date.now() - saved.at < TARGET_TTL_MS ? saved.target : null;
+  }
+  return target;
+};
+
+const getReserved = (): ReservedMap => {
+  reserved ??= readJson<ReservedMap>(safeLocal(), RESERVED_KEY) ?? {};
+  return reserved;
+};
+
+const saveReserved = () => {
+  const map = getReserved();
+  for (const key of Object.keys(map)) {
+    if (!map[key].exit && !map[key].risk) delete map[key];
+  }
+  writeJson(safeLocal(), RESERVED_KEY, Object.keys(map).length ? map : null);
+};
+
+const getFailed = (): Set<string> => {
+  failed ??= new Set(readJson<string[]>(safeSession(), FAILED_KEY) ?? []);
+  return failed;
+};
+
+const markFailed = (key: string, gen: number) => {
+  // 이전 확정 때 보낸 요청의 실패는 지금 계획에 적용하지 않아요
+  if (gen !== generation) return;
+  getFailed().add(key);
+  writeJson(safeSession(), FAILED_KEY, [...getFailed()]);
 };
 
 // 확정한 귀가 계획을 넘겨요. 다음 동기화 때 예약해요
 export function setReservationTarget(next: ReservationTarget | null) {
   target = next;
+  writeJson(
+    safeLocal(),
+    TARGET_KEY,
+    next ? { at: Date.now(), target: next } : null,
+  );
+  generation += 1;
   // 사용자가 다시 확정했으니 실패했던 예약도 다시 시도해요
-  failed.clear();
+  failed = new Set();
+  writeJson(safeSession(), FAILED_KEY, null);
+}
+
+// 서버가 알려준 퇴장 알림 예정 시각 (없으면 null)
+export function getExitScheduledAt(): string | null {
+  const current = getTarget();
+  if (!current) return null;
+  return getReserved()[String(current.performanceId)]?.exitScheduledAt ?? null;
 }
 
 const isMissing = (error: unknown) =>
@@ -69,105 +137,74 @@ const clickUrl = (): string | undefined =>
     : undefined;
 
 // 알림 설정과 확정한 귀가 계획에 맞춰 서버 예약을 만들거나 취소해요.
-// 알림 권한이 없으면 예약하지 않아요 (푸시 등록이 먼저 끝나 있어야 해서 notificationSync 뒤에 불러요)
-export async function reconcileReservations() {
-  const previous = loadReserved();
+// cancelOnly: 끄는 쪽만 처리해요. 푸시 등록을 해제하기 전에 불러서, 등록이 남아 있을 때 예약을 먼저 취소해요
+export async function reconcileReservations(cancelOnly = false) {
   const installationId = getInstallationId();
   const { exitAlert, riskAlert, timing } = loadAlertSettings();
   const granted = getNotificationState() === "granted";
+  const current = getTarget();
+  const map = getReserved();
+  const currentId = current ? String(current.performanceId) : null;
 
-  // 새로고침하면 확정한 계획(target)은 사라져요. 예약은 서버에 그대로 두고,
-  // 사용자가 알림을 끈 경우에만 이전 예약을 취소해요
-  if (!target) {
-    if (!previous) return;
-    const next: Reserved = { ...previous };
-    if (previous.exit && !(granted && exitAlert)) {
+  // 1) 더 이상 필요 없는 예약 취소: 다른 공연의 예약이거나, 알림을 껐을 때
+  // 취소에 실패한 예약은 공연별로 남겨 두고 다음 동기화 때 다시 시도해요
+  for (const [id, entry] of Object.entries(map)) {
+    const performanceId = Number(id);
+    const keep = id === currentId;
+    if (entry.exit && !(keep && granted && exitAlert)) {
       try {
-        await cancelExitNotification(previous.performanceId, installationId);
-        next.exit = null;
+        await cancelExitNotification(performanceId, installationId);
+        entry.exit = null;
+        entry.exitScheduledAt = null;
       } catch (error) {
-        if (isMissing(error)) next.exit = null;
-        else console.warn("[alert] 퇴장 알림 취소 실패", error);
+        if (isMissing(error)) {
+          entry.exit = null;
+          entry.exitScheduledAt = null;
+        } else console.warn("[alert] 퇴장 알림 취소 실패", error);
       }
     }
-    if (previous.risk && !(granted && riskAlert)) {
+    if (entry.risk && !(keep && granted && riskAlert)) {
       try {
-        await cancelLastTrainRiskNotification(
-          previous.performanceId,
-          installationId,
-        );
-        next.risk = null;
+        await cancelLastTrainRiskNotification(performanceId, installationId);
+        entry.risk = null;
       } catch (error) {
-        if (isMissing(error)) next.risk = null;
+        if (isMissing(error)) entry.risk = null;
         else console.warn("[alert] 막차 위험 알림 취소 실패", error);
       }
     }
-    saveReserved(next.exit || next.risk ? next : null);
-    return;
   }
+  saveReserved();
+  if (cancelOnly || !current || !granted) return;
 
-  // 다른 공연으로 바뀌었으면 이전 공연 예약은 정리해요
-  if (previous && previous.performanceId !== target.performanceId) {
-    const next: Reserved = { ...previous };
-    if (previous.exit) {
-      try {
-        await cancelExitNotification(previous.performanceId, installationId);
-        next.exit = null;
-      } catch (error) {
-        if (isMissing(error)) next.exit = null;
-        else console.warn("[alert] 퇴장 알림 취소 실패", error);
-      }
-    }
-    if (previous.risk) {
-      try {
-        await cancelLastTrainRiskNotification(
-          previous.performanceId,
-          installationId,
-        );
-        next.risk = null;
-      } catch (error) {
-        if (isMissing(error)) next.risk = null;
-        else console.warn("[alert] 막차 위험 알림 취소 실패", error);
-      }
-    }
-    saveReserved(next.exit || next.risk ? next : null);
-  }
+  // 2) 예약 만들기
+  const gen = generation;
+  const { performanceId, destination } = current;
+  const entry = (map[currentId!] ??= {
+    exit: null,
+    risk: null,
+    exitScheduledAt: null,
+  });
 
-  const { performanceId, destination } = target;
-  const current = loadReserved();
-  const base: Reserved =
-    current?.performanceId === performanceId
-      ? { ...current }
-      : { performanceId, exit: null, risk: null };
-
-  // 퇴장 알림
-  const wantExit = granted && exitAlert;
   const exitKey = `${timing}`;
-  if (wantExit && base.exit !== exitKey && !failed.has(`exit:${exitKey}`)) {
+  const exitFailKey = `${performanceId}:exit:${exitKey}`;
+  if (exitAlert && entry.exit !== exitKey && !getFailed().has(exitFailKey)) {
     try {
-      await reserveExitNotification(performanceId, {
+      const result = await reserveExitNotification(performanceId, {
         installation_id: installationId,
         ...(clickUrl() ? { click_url: clickUrl() } : {}),
       });
-      base.exit = exitKey;
+      entry.exit = exitKey;
+      entry.exitScheduledAt = result.scheduled_at ?? null;
     } catch (error) {
-      failed.add(`exit:${exitKey}`);
+      markFailed(exitFailKey, gen);
       console.warn("[alert] 퇴장 알림 예약 실패", error);
-    }
-  } else if (!wantExit && base.exit) {
-    try {
-      await cancelExitNotification(performanceId, installationId);
-      base.exit = null;
-    } catch (error) {
-      if (isMissing(error)) base.exit = null;
-      else console.warn("[alert] 퇴장 알림 취소 실패", error);
     }
   }
 
   // 막차 위험 알림 (목적지가 바뀌면 다시 계산해요)
-  const wantRisk = granted && riskAlert;
   const riskKey = `${timing}:${destination.latitude},${destination.longitude}`;
-  if (wantRisk && base.risk !== riskKey && !failed.has(`risk:${riskKey}`)) {
+  const riskFailKey = `${performanceId}:risk:${riskKey}`;
+  if (riskAlert && entry.risk !== riskKey && !getFailed().has(riskFailKey)) {
     try {
       await reserveLastTrainRiskNotification(performanceId, {
         installation_id: installationId,
@@ -175,20 +212,11 @@ export async function reconcileReservations() {
         ...(clickUrl() ? { click_url: clickUrl() } : {}),
       });
       // scheduled=false(위험 없음)여도 서버 판단이 끝난 거라 같은 조건으로는 다시 묻지 않아요
-      base.risk = riskKey;
+      entry.risk = riskKey;
     } catch (error) {
-      failed.add(`risk:${riskKey}`);
+      markFailed(riskFailKey, gen);
       console.warn("[alert] 막차 위험 알림 예약 실패", error);
     }
-  } else if (!wantRisk && base.risk) {
-    try {
-      await cancelLastTrainRiskNotification(performanceId, installationId);
-      base.risk = null;
-    } catch (error) {
-      if (isMissing(error)) base.risk = null;
-      else console.warn("[alert] 막차 위험 알림 취소 실패", error);
-    }
   }
-
-  saveReserved(base.exit || base.risk ? base : null);
+  saveReserved();
 }

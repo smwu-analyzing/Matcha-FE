@@ -141,12 +141,17 @@ async function syncNow() {
 let queue: Promise<void> = Promise.resolve();
 const enqueueSync = () => {
   queue = queue
+    // 알림을 끄는 경우: 푸시 등록이 해제되기 전에 서버 예약부터 취소해요
+    .then(() => reconcileReservations(true))
+    .catch((error) => {
+      console.warn("[notification] 알림 예약 취소 실패", error);
+    })
     .then(syncNow)
     .catch((error) => {
       console.warn("[notification] 서버 동기화 실패", error);
     })
     // 설정·푸시 등록이 끝난 뒤에 알림 예약을 맞춰요
-    .then(reconcileReservations)
+    .then(() => reconcileReservations())
     .catch((error) => {
       console.warn("[notification] 알림 예약 실패", error);
     });

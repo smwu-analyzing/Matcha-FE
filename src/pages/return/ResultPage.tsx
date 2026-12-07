@@ -53,7 +53,7 @@ export default function ResultPage() {
   // 서버가 계산한 값이 있으면 그걸 우선 쓰고, 없으면 직접 계산한 값을 써요
   const recommendedExitMs =
     serverPlan?.recommendedExitAt ?? plan?.recommendedExitAt ?? null;
-  // 분석을 쓸 수 없으면 예시 값을 섞지 않고 확인 불가으로 보여줘요
+  // 분석을 쓸 수 없으면 예시 값을 섞지 않고 알 수 없음으로 보여줘요
   const exitTime =
     recommendedExitMs !== null
       ? formatClock(recommendedExitMs)
@@ -96,7 +96,7 @@ export default function ResultPage() {
     } else {
       list.push({
         label: "막차 탑승 시간",
-        value: "확인 불가",
+        value: "알 수 없음",
       });
     }
     if (route) {
@@ -145,25 +145,29 @@ export default function ResultPage() {
   // 알림 설정을 시작하면 귀가 계획이 확정돼서 홈이 실시간 상태로 바뀌어요
   const handleSetAlert = () => {
     // 화면에 보이는 값과 같은 시각만 저장해요. 퇴장 시각이 없으면 비워 둬요
-    confirmPlan(
-      departAt ?? undefined,
-      plan?.trainDepartAt ?? serverPlan?.lastTrainAt ?? undefined,
-    );
-    // 서버에 알림을 예약해요. 알림 권한이 아직 없으면 허용한 뒤 설정이 저장될 때 예약돼요
-    const performanceId = analysis.data?.performanceId;
-    setReservationTarget(
-      performanceId !== undefined && target
-        ? {
-            performanceId,
-            destination: {
-              latitude: target.latitude,
-              longitude: target.longitude,
-              name: target.name.slice(0, 100),
-            },
-          }
-        : null,
-    );
-    requestReservationSync();
+    // 퇴장 시각을 알 수 없으면 귀가 계획을 확정하지 않고 알림 설정만 열어줘요
+    // (홈은 확정된 계획이 있을 때만 실시간 상태로 바뀌어요)
+    if (departAt !== null) {
+      confirmPlan(
+        departAt ?? undefined,
+        plan?.trainDepartAt ?? serverPlan?.lastTrainAt ?? undefined,
+      );
+      // 서버에 알림을 예약해요. 알림 권한이 아직 없으면 허용한 뒤 설정이 저장될 때 예약돼요
+      const performanceId = analysis.data?.performanceId;
+      setReservationTarget(
+        performanceId !== undefined && target
+          ? {
+              performanceId,
+              destination: {
+                latitude: target.latitude,
+                longitude: target.longitude,
+                name: target.name.slice(0, 100),
+              },
+            }
+          : null,
+      );
+      requestReservationSync();
+    }
     navigate(getNotificationRoute());
   };
 
@@ -247,11 +251,11 @@ export default function ResultPage() {
                 </p>
               </>
             ) : (
-              <p className="py-3 text-title-2xl text-gray-0">확인 불가</p>
+              <p className="py-3 text-title-2xl text-gray-0">알 수 없음</p>
             )}
           </section>
 
-          {/* 위험도: 계산했으면 보여주고, 막차를 확인하지 못했으면 확인 불가으로 보여줘요 */}
+          {/* 위험도: 계산했으면 보여주고, 막차를 확인하지 못했으면 알 수 없음으로 보여줘요 */}
           {exit &&
             (risk ? (
               <section className="flex flex-col gap-[10px] rounded-input border-[1.5px] border-pink-300 bg-gray-0 p-4">
@@ -265,7 +269,7 @@ export default function ResultPage() {
             ) : (
               <section className="flex items-center justify-between rounded-input border-[1.5px] border-gray-200 bg-gray-0 px-4 py-[14px]">
                 <p className="text-body-m text-gray-600">위험도</p>
-                <p className="text-title-s text-gray-900">확인 불가</p>
+                <p className="text-title-s text-gray-900">알 수 없음</p>
               </section>
             ))}
 
