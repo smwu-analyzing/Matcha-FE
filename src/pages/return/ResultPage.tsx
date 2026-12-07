@@ -64,12 +64,25 @@ export default function ResultPage() {
         sub: `${train.number ? `${train.type} ${train.number}` : train.type} · ${train.from}`,
       });
     } else {
-      // TODO: 막차 시각 API가 생기면 실제 값으로 교체
-      list.push({
-        label: "막차 승차 시간",
-        value: "-",
-        sub: "(기차를 등록하면 표시돼요)",
-      });
+      // 기차가 없으면 경로의 첫 지하철 탑승 시각을 보여줘요 (막차 시각은 서버 API가 생기면 교체)
+      const subwayIdx =
+        route?.steps.findIndex((st) => st.mode === "subway") ?? -1;
+      if (route && subwayIdx >= 0) {
+        const beforeSec = route.steps
+          .slice(0, subwayIdx)
+          .reduce((sum, st) => sum + st.duration_sec, 0);
+        list.push({
+          label: "지하철 탑승 시간",
+          value: formatClock(exit.exitAt + beforeSec * 1000),
+          sub: "(권장 퇴장 시 기준)",
+        });
+      } else {
+        list.push({
+          label: "막차 승차 시간",
+          value: "-",
+          sub: "(기차를 등록하면 표시돼요)",
+        });
+      }
     }
     if (route) {
       const minutes = Math.round(route.total_duration_sec / 60);
