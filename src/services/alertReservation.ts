@@ -71,9 +71,38 @@ let failed: Set<string> | undefined;
 // 새로 확정할 때마다 올라가요. 이전 확정의 늦은 응답이 현재 상태를 바꾸지 못하게 해요
 let generation = 0;
 
+// 이전 빌드는 { at, target } 형태로 저장했어요. 새 형식으로 바꿔서 읽어요
+// (공연 시작 시각은 저장해 둔 귀가 계획에서 가져와요)
+function readSavedTarget(): ReservationTarget | null {
+  const raw = readJson<
+    Partial<ReservationTarget> & { target?: Partial<ReservationTarget> }
+  >(safeLocal(), TARGET_KEY);
+  if (!raw) return null;
+  const inner = raw.target ?? raw;
+  const showStartAt =
+    inner.showStartAt ??
+    readJson<{ state?: { show?: { startAt?: string } } }>(
+      safeLocal(),
+      "matcha:return-plan",
+    )?.state?.show?.startAt;
+  if (
+    typeof inner.performanceId !== "number" ||
+    !inner.destination ||
+    !showStartAt
+  )
+    return null;
+  const migrated: ReservationTarget = {
+    performanceId: inner.performanceId,
+    destination: inner.destination,
+    showStartAt,
+  };
+  if (raw.target) writeJson(safeLocal(), TARGET_KEY, migrated);
+  return migrated;
+}
+
 const getTarget = (): ReservationTarget | null => {
   if (target === undefined) {
-    const saved = readJson<ReservationTarget>(safeLocal(), TARGET_KEY);
+    const saved = readSavedTarget();
     const startAt = saved ? new Date(saved.showStartAt).getTime() : NaN;
     target =
       saved && !Number.isNaN(startAt) && Date.now() < startAt + TARGET_TTL_MS
